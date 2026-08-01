@@ -1,0 +1,220 @@
+/* ==========================================================================
+   Ember — Global Styles
+   ========================================================================== */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* --------------------------------------------------------------------------
+   CSS Custom Properties
+   -------------------------------------------------------------------------- */
+:root {
+  --color-bg-primary:    #0f0f11;
+  --color-bg-secondary:  #18181b;
+  --color-bg-tertiary:   #1f1f23;
+  --color-bg-elevated:   #27272a;
+  --color-border:        #3f3f46;
+  --color-border-subtle: #27272a;
+  --color-text-primary:  #fafafa;
+  --color-text-secondary:#a1a1aa;
+  --color-text-muted:    #71717a;
+  --color-ember-glow:    #f97316;
+  --color-ember-dim:     #c2410c;
+  --color-success:       #22c55e;
+  --color-warning:       #eab308;
+  --color-error:         #ef4444;
+  --radius-sm:           4px;
+  --radius-md:           8px;
+  --radius-lg:           12px;
+  --radius-xl:           16px;
+
+  color-scheme: dark;
+}
+
+/* --------------------------------------------------------------------------
+   Base Reset
+   -------------------------------------------------------------------------- */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* UI chrome is not selectable; article and chat text opt back in. */
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+/* Allow selection in article content and chat */
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: auto;
+}
+
+/* --------------------------------------------------------------------------
+   Scrollbar Styling
+   -------------------------------------------------------------------------- */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-bg-secondary);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   Animations
+   -------------------------------------------------------------------------- */
+@keyframes ember-pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.6; }
+}
+
+@keyframes fade-in-up {
+  from { transform: translateY(8px); opacity: 0; }
+  to   { transform: translateY(0);   opacity: 1; }
+}
+
+/* --------------------------------------------------------------------------
+   Component Utilities
+   -------------------------------------------------------------------------- */
+.glass {
+  background: rgba(39, 39, 42, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.ember-glow {
+  box-shadow: 0 0 20px rgba(249, 115, 22, 0.15),
+              0 0 40px rgba(249, 115, 22, 0.05);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--color-text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   Chat Message Styles
+   -------------------------------------------------------------------------- */
+.chat-message {
+  animation: fade-in-up 150ms ease-out;
+}
+
+.chat-message pre {
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  overflow-x: auto;
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 13px;
+}
+
+.chat-message code {
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 12px;
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-sm);
+  padding: 1px 4px;
+}
+
+.chat-message pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* --------------------------------------------------------------------------
+   Streaming cursor
+   -------------------------------------------------------------------------- */
+.streaming-cursor::after {
+  content: '▋';
+  animation: ember-pulse 0.8s ease-in-out infinite;
+  color: var(--color-ember-glow);
+  margin-left: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Resize handle
+   -------------------------------------------------------------------------- */
+.resize-handle {
+  position: relative;
+  width: 4px;
+  background: var(--color-border-subtle);
+  cursor: col-resize;
+  transition: background 0.15s, box-shadow 0.15s;
+  flex-shrink: 0;
+  z-index: 20;
+  touch-action: none;
+  outline: none;
+}
+
+/* Invisible hit area expansion for effortless grabbing */
+.resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  right: -5px;
+  cursor: col-resize;
+  z-index: 30;
+}
+
+.resize-handle:hover,
+.resize-handle:focus-visible,
+.resize-handle.active {
+  background: var(--color-ember-glow);
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.5);
+}
+
+/* While a divider is being dragged, embedded pages must not swallow the
+   pointer and the cursor must not flicker as it crosses other elements. */
+body.is-resizing {
+  cursor: col-resize;
+}
+body.is-resizing * {
+  cursor: col-resize !important;
+}
+body.is-resizing iframe {
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   Reduced motion
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
