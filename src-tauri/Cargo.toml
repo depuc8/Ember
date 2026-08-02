@@ -1,0 +1,16 @@
+[package]
+name = "ember"
+version = "0.1.0"
+description = "Offline knowledge reader with a local LLM that cites its sources"
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+
+[lib]
+name = "ember_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
