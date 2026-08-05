@@ -1,3 +1,8 @@
+mod db;
+mod error;
+mod paths;
+mod timeutil;
+
 pub fn run() {
     tauri::Builder::default()
         .run(tauri::generate_context!())
