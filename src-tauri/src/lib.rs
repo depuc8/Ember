@@ -1,6 +1,7 @@
 mod db;
 mod error;
 mod paths;
+mod supervisor;
 mod timeutil;
 
 pub fn run() {
