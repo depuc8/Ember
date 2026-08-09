@@ -18,11 +18,12 @@
         "height": 900,
         "minWidth": 960,
         "minHeight": 600,
-        "backgroundColor": "#09090b"
+        "backgroundColor": "#09090b",
+        "visible": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; font-src 'self'"
     }
   },
   "bundle": {
