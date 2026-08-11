@@ -1,6 +1,12 @@
+import { useEffect } from "react";
 import { Header } from "./components/layout/Header";
 import { StatusBar } from "./components/layout/StatusBar";
 import { Workspace } from "./components/layout/Workspace";
+import { SetupScreen } from "./components/setup/SetupScreen";
+import { LogDrawer } from "./components/status/LogDrawer";
+import { useServicesStore } from "./store/services";
+import { useSetupStore } from "./store/setup";
+import { useUiStore } from "./store/ui";
 
 /**
  * Root application layout:
@@ -11,14 +17,30 @@ import { Workspace } from "./components/layout/Workspace";
  * │ Library   │   Article viewer       │   Chat panel       │
  * │ sidebar   │                        │                    │
  * ├───────────┴────────────────────────┴────────────────────┤
+ * │ Log drawer (when a status badge is clicked)             │
+ * ├─────────────────────────────────────────────────────────┤
  * │ Status bar                                              │
  * └─────────────────────────────────────────────────────────┘
+ *
+ * The setup screen takes the place of the three panels while a helper
+ * binary or the model is missing.
  */
 export default function App() {
+  const connectServices = useServicesStore((s) => s.connect);
+  const loadSetup = useSetupStore((s) => s.load);
+  const setupOpen = useSetupStore((s) => s.open);
+  const logDrawer = useUiStore((s) => s.logDrawer);
+
+  useEffect(() => connectServices(), [connectServices]);
+  useEffect(() => {
+    void loadSetup();
+  }, [loadSetup]);
+
   return (
     <div className="flex h-full flex-col overflow-hidden bg-zinc-950">
       <Header />
-      <Workspace />
+      {setupOpen ? <SetupScreen /> : <Workspace />}
+      {logDrawer && <LogDrawer service={logDrawer} />}
       <StatusBar />
     </div>
   );
