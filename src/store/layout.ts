@@ -12,46 +12,31 @@ export const PANEL_LIMITS = {
 
 export type SidePanel = "sidebar" | "chat";
 
-interface LayoutState {
-  /** The widths the user asked for. What is drawn may be narrower: see `fitPanels`. */
+export interface PanelWidths {
   sidebarWidth: number;
   chatWidth: number;
-  setWidth: (panel: SidePanel, width: number) => void;
+}
+
+interface LayoutState extends PanelWidths {
+  /**
+   * Set one panel's width from a drag or key press. `containerWidth` is the
+   * space the three panels share right now.
+   */
+  resize: (panel: SidePanel, width: number, containerWidth: number) => void;
   resetWidth: (panel: SidePanel) => void;
 }
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), Math.max(min, max));
 
-export const useLayoutStore = create<LayoutState>()(
-  persist(
-    (set) => ({
-      sidebarWidth: PANEL_LIMITS.sidebar.default,
-      chatWidth: PANEL_LIMITS.chat.default,
-      setWidth: (panel, width) => {
-        const { min, max } = PANEL_LIMITS[panel];
-        const next = Math.round(clamp(width, min, max));
-        set(panel === "sidebar" ? { sidebarWidth: next } : { chatWidth: next });
-      },
-      resetWidth: (panel) =>
-        set(
-          panel === "sidebar"
-            ? { sidebarWidth: PANEL_LIMITS.sidebar.default }
-            : { chatWidth: PANEL_LIMITS.chat.default },
-        ),
-    }),
-    {
-      name: "ember.layout",
-      version: 1,
-      partialize: ({ sidebarWidth, chatWidth }) => ({ sidebarWidth, chatWidth }),
-    },
-  ),
-);
+/** The width the two side panels can share while the viewer keeps its minimum. */
+const sideRoom = (containerWidth: number) =>
+  containerWidth - PANEL_LIMITS.viewerMin - PANEL_LIMITS.handle * 2;
 
 export interface FittedPanels {
   sidebar: number;
   chat: number;
-  /** Widest each panel may currently be dragged without squeezing the viewer. */
+  /** Widest each panel can be dragged right now, pushing the other to its minimum if need be. */
   sidebarMax: number;
   chatMax: number;
 }
@@ -66,19 +51,65 @@ export function fitPanels(
   sidebarWidth: number,
   chatWidth: number,
 ): FittedPanels {
-  const { sidebar, chat, viewerMin, handle } = PANEL_LIMITS;
-  const room = containerWidth - viewerMin - handle * 2;
+  const { sidebar, chat } = PANEL_LIMITS;
+  const room = sideRoom(containerWidth);
 
-  const sidebarMax = Math.min(sidebar.max, room - chat.min);
+  const sidebarMax = clamp(room - chat.min, sidebar.min, sidebar.max);
   const fittedSidebar = clamp(sidebarWidth, sidebar.min, sidebarMax);
-
-  const chatMax = Math.min(chat.max, room - fittedSidebar);
-  const fittedChat = clamp(chatWidth, chat.min, chatMax);
+  const fittedChat = clamp(chatWidth, chat.min, Math.min(chat.max, room - fittedSidebar));
 
   return {
     sidebar: fittedSidebar,
     chat: fittedChat,
-    sidebarMax: Math.max(sidebar.min, Math.min(sidebar.max, room - fittedChat)),
-    chatMax: Math.max(chat.min, chatMax),
+    sidebarMax,
+    chatMax: clamp(room - sidebar.min, chat.min, chat.max),
   };
 }
+
+/**
+ * The widths after the user sets `panel` to `width`. Starts from what is on
+ * screen, so the panel being dragged never jumps, and when the two no longer
+ * fit side by side the other panel gives way.
+ */
+export function resizePanels(
+  containerWidth: number,
+  current: PanelWidths,
+  panel: SidePanel,
+  width: number,
+): PanelWidths {
+  const limits = PANEL_LIMITS;
+  const room = sideRoom(containerWidth);
+  const fitted = fitPanels(containerWidth, current.sidebarWidth, current.chatWidth);
+  let { sidebar, chat } = fitted;
+
+  if (panel === "sidebar") {
+    sidebar = clamp(width, limits.sidebar.min, fitted.sidebarMax);
+    chat = clamp(Math.min(chat, room - sidebar), limits.chat.min, limits.chat.max);
+  } else {
+    chat = clamp(width, limits.chat.min, fitted.chatMax);
+    sidebar = clamp(Math.min(sidebar, room - chat), limits.sidebar.min, limits.sidebar.max);
+  }
+  return { sidebarWidth: Math.round(sidebar), chatWidth: Math.round(chat) };
+}
+
+export const useLayoutStore = create<LayoutState>()(
+  persist(
+    (set) => ({
+      sidebarWidth: PANEL_LIMITS.sidebar.default,
+      chatWidth: PANEL_LIMITS.chat.default,
+      resize: (panel, width, containerWidth) =>
+        set((state) => resizePanels(containerWidth, state, panel, width)),
+      resetWidth: (panel) =>
+        set(
+          panel === "sidebar"
+            ? { sidebarWidth: PANEL_LIMITS.sidebar.default }
+            : { chatWidth: PANEL_LIMITS.chat.default },
+        ),
+    }),
+    {
+      name: "ember.layout",
+      version: 1,
+      partialize: ({ sidebarWidth, chatWidth }) => ({ sidebarWidth, chatWidth }),
+    },
+  ),
+);

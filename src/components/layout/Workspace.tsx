@@ -12,7 +12,7 @@ export function Workspace() {
 
   const sidebarWidth = useLayoutStore((s) => s.sidebarWidth);
   const chatWidth = useLayoutStore((s) => s.chatWidth);
-  const setWidth = useLayoutStore((s) => s.setWidth);
+  const resize = useLayoutStore((s) => s.resize);
   const resetWidth = useLayoutStore((s) => s.resetWidth);
 
   useLayoutEffect(() => {
@@ -42,7 +42,7 @@ export function Workspace() {
         min={PANEL_LIMITS.sidebar.min}
         max={fitted.sidebarMax}
         direction={1}
-        onResize={(w) => setWidth("sidebar", w)}
+        onResize={(w) => resize("sidebar", w, containerWidth)}
         onReset={() => resetWidth("sidebar")}
       />
 
@@ -56,7 +56,7 @@ export function Workspace() {
         min={PANEL_LIMITS.chat.min}
         max={fitted.chatMax}
         direction={-1}
-        onResize={(w) => setWidth("chat", w)}
+        onResize={(w) => resize("chat", w, containerWidth)}
         onReset={() => resetWidth("chat")}
       />
 

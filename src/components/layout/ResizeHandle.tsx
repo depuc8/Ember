@@ -64,7 +64,12 @@ export function ResizeHandle({
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
-        e.currentTarget.setPointerCapture(e.pointerId);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // The pointer was already released. The drag still ends cleanly
+          // through pointerup or the window losing focus.
+        }
         drag.current = { pointerId: e.pointerId, startX: e.clientX, startWidth: value };
         setDragging(true);
       }}
