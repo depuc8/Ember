@@ -30,6 +30,23 @@ npm install
 npm run tauri dev
 ```
 
+### Helper programs and model
+
+Ember does not bundle its helpers. It looks for them in its app data folder
+(`~/.local/share/io.ember.app/` on Linux, `%APPDATA%\io.ember.app\` on
+Windows):
+
+| What             | Where                | From                                         |
+| ---------------- | -------------------- | -------------------------------------------- |
+| `kiwix-serve`    | `bin/`               | [kiwix-tools](https://download.kiwix.org/release/kiwix-tools/) |
+| `llama-server`   | `bin/`, with the library files from the same archive | [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) |
+| a `.gguf` model  | `models/`            | any Gemma GGUF, e.g. from [ggml-org](https://huggingface.co/ggml-org) |
+
+If something is missing, the app opens on a setup screen that names the file
+and the folder, and lets you pick a file elsewhere instead. Both helpers
+listen on `127.0.0.1` only, on a port chosen at launch, and are stopped when
+Ember exits.
+
 Other useful commands:
 
 | Command             | What it does                               |
@@ -38,3 +55,4 @@ Other useful commands:
 | `npm run typecheck` | Type-check the frontend                    |
 | `npm run build`     | Type-check and build the frontend          |
 | `npm run tauri build` | Build the desktop app and its installers |
+| `cargo test` (in `src-tauri/`) | Run the Rust unit tests           |
