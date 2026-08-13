@@ -37,7 +37,7 @@ function ChatEmptyState() {
       );
       break;
     case "error":
-      headline = "The language model failed to start";
+      headline = "The language model is not running";
       detail = llm.message ?? "See the log for details.";
       action = (
         <Button variant="soft" onClick={() => showLogDrawer("llm")}>
