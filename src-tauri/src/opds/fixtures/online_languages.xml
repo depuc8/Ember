@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"
+      xmlns:dc="http://purl.org/dc/terms/"
+      xmlns:opds="https://specs.opds.io/opds-1.2"
+      xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>2156c408-558c-fa10-d456-b6af962a0443</id>
+  <link rel="self"
+        href="/catalog/v2/languages"
+        type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+  <link rel="start"
+        href="/catalog/v2/root.xml"
+        type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+  <title>List of languages</title>
+  <updated>2026-11-14T07:21:47Z</updated>
+
+  <entry>
+    <title>Abkhazian</title>
+    <dc:language>abk</dc:language>
+    <thr:count>2</thr:count>
+    <link rel="subsection"
+          href="/catalog/v2/entries?lang=abk"
+          type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+    <updated>2026-11-14T07:21:47Z</updated>
+    <id>b9650988-1025-fd5d-fe31-af8618675175</id>
+  </entry>
+  <entry>
+    <title>Achinese</title>
+    <dc:language>ace</dc:language>
+    <thr:count>2</thr:count>
+    <link rel="subsection"
+          href="/catalog/v2/entries?lang=ace"
+          type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+    <updated>2026-11-14T07:21:47Z</updated>
+    <id>91485c46-a517-d207-69d3-735d5af5fd8d</id>
+  </entry>
+  <entry>
+    <title>Adyghe</title>
+    <dc:language>ady</dc:language>
+    <thr:count>2</thr:count>
+    <link rel="subsection"
+          href="/catalog/v2/entries?lang=ady"
+          type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+    <updated>2026-11-14T07:21:47Z</updated>
+    <id>5df3d7ee-fa8d-80b8-597d-9294dad5f8f7</id>
+  </entry>
+</feed>

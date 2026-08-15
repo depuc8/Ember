@@ -3,7 +3,7 @@ name = "ember"
 version = "0.1.0"
 description = "Offline knowledge reader with a local LLM that cites its sources"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.85"
 publish = false
 
 [lib]
@@ -24,6 +24,8 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "s
 rusqlite = { version = "0.42", features = ["bundled"] }
 time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 thiserror = "2"
+quick-xml = "0.39.4"
+sha2 = "0.10.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
