@@ -14,6 +14,10 @@ pub mod keys {
     pub const MODEL_PATH: &str = "model_path";
     /// "1" once the user chose to carry on without chat on the setup screen.
     pub const READER_ONLY: &str = "reader_only";
+    /// Id of the library the viewer and chat use by default.
+    pub const ACTIVE_LIBRARY: &str = "active_library";
+    /// Folder catalog downloads are saved to. Absent: `<app data>/libraries/`.
+    pub const DOWNLOAD_DIR: &str = "download_dir";
 }
 
 impl Db {

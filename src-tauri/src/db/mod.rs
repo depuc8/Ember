@@ -1,8 +1,12 @@
 //! The SQLite database: opening, schema migrations, and moving aside a
 //! database file that does not belong to this version of Ember.
 
+mod downloads;
+mod libraries;
 mod settings;
 
+pub use downloads::{DownloadRow, DownloadState, NewDownload};
+pub use libraries::{LibraryMeta, LibraryRow, LibrarySource};
 pub use settings::keys;
 
 use std::path::{Path, PathBuf};
@@ -27,6 +31,44 @@ const MIGRATIONS: &[&str] = &[
         value      TEXT NOT NULL,
         updated_at TEXT NOT NULL
      ) STRICT, WITHOUT ROWID;",
+    // 2: the ZIM archives in the library. `id` is the UUID from the ZIM
+    // header. The metadata columns hold what kiwix-serve last reported and
+    // stay NULL until it has.
+    "CREATE TABLE libraries (
+        id                 TEXT PRIMARY KEY NOT NULL,
+        path               TEXT NOT NULL UNIQUE,
+        source             TEXT NOT NULL CHECK (source IN ('file', 'folder', 'download')),
+        ignored            INTEGER NOT NULL DEFAULT 0,
+        added_at           TEXT NOT NULL,
+        book_name          TEXT,
+        title              TEXT,
+        description        TEXT,
+        languages          TEXT,
+        category           TEXT,
+        creator            TEXT,
+        publisher          TEXT,
+        published_at       TEXT,
+        article_count      INTEGER,
+        media_count        INTEGER,
+        has_fulltext_index INTEGER,
+        metadata_at        TEXT,
+        error              TEXT
+     ) STRICT;",
+    // 3: downloads that are not finished. A finished download becomes a row
+    // in `libraries`; a cancelled one is deleted.
+    "CREATE TABLE downloads (
+        id          TEXT PRIMARY KEY NOT NULL,
+        url         TEXT NOT NULL,
+        file_name   TEXT NOT NULL,
+        dest_dir    TEXT NOT NULL,
+        title       TEXT NOT NULL,
+        total_bytes INTEGER,
+        sha256      TEXT,
+        state       TEXT NOT NULL CHECK (state IN ('downloading', 'paused', 'failed')),
+        error       TEXT,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+     ) STRICT;",
 ];
 
 pub struct Db {
@@ -171,7 +213,7 @@ mod tests {
                 let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
                 assert_eq!(id, APPLICATION_ID);
                 assert_eq!(version, MIGRATIONS.len() as i64);
-                assert_eq!(table_names(conn), ["settings"]);
+                assert_eq!(table_names(conn), ["downloads", "libraries", "settings"]);
                 Ok(())
             })
             .unwrap();
@@ -226,11 +268,13 @@ mod tests {
             .to_string_lossy()
             .starts_with("ember.db.backup-"));
 
-        // The new database has only Ember's schema.
+        // The new database has Ember's schema and none of the old rows.
         opened
             .db
             .with(|conn| {
-                assert_eq!(table_names(conn), ["settings"]);
+                assert_eq!(table_names(conn), ["downloads", "libraries", "settings"]);
+                let rows: i64 = conn.query_row("SELECT count(*) FROM libraries", [], |r| r.get(0))?;
+                assert_eq!(rows, 0);
                 Ok(())
             })
             .unwrap();
