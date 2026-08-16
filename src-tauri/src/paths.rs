@@ -25,6 +25,12 @@ impl AppPaths {
         self.data_dir.join("models")
     }
 
+    /// Default location of ZIM archives: downloads go here unless the user
+    /// picks another folder, and archives found here are listed automatically.
+    pub fn libraries_dir(&self) -> PathBuf {
+        self.data_dir.join("libraries")
+    }
+
     pub fn db_path(&self) -> PathBuf {
         self.data_dir.join("ember.db")
     }
@@ -41,6 +47,7 @@ impl AppPaths {
             self.data_dir.clone(),
             self.bin_dir(),
             self.models_dir(),
+            self.libraries_dir(),
             self.kiwix_dir(),
         ] {
             std::fs::create_dir_all(dir)?;

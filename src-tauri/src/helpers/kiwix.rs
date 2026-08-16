@@ -7,6 +7,8 @@
 //! - It refuses to start with no ZIM at all, but accepts an empty library
 //!   XML, which is how it is run before the first library is added.
 //! - `--attachToProcess` makes it exit when the given process is gone.
+//! - A ZIM it cannot read makes it exit at startup unless `--skipInvalid`
+//!   is given, in which case that file is left out of the catalog.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -41,6 +43,9 @@ impl KiwixLauncher {
             self.port.to_string().into(),
             "--attachToProcess".into(),
             self.parent_pid.to_string().into(),
+            // Without this, one damaged archive stops every archive from
+            // being served.
+            "--skipInvalid".into(),
         ];
         if self.zims.is_empty() {
             args.push("--library".into());
@@ -114,22 +119,30 @@ mod tests {
     fn serves_on_loopback_only_and_watches_the_parent() {
         let args = args(&launcher(&["/z/a.zim"]));
         assert_eq!(
-            args[..6],
-            ["--address", "127.0.0.1", "--port", "43210", "--attachToProcess", "777"]
+            args[..7],
+            [
+                "--address",
+                "127.0.0.1",
+                "--port",
+                "43210",
+                "--attachToProcess",
+                "777",
+                "--skipInvalid"
+            ]
         );
     }
 
     #[test]
     fn passes_zim_files_as_arguments_so_metadata_is_read_from_them() {
         let args = args(&launcher(&["/z/a.zim", "/z/b with space.zim"]));
-        assert_eq!(args[6..], ["/z/a.zim", "/z/b with space.zim"]);
+        assert_eq!(args[7..], ["/z/a.zim", "/z/b with space.zim"]);
         assert!(!args.contains(&"--library".to_owned()));
     }
 
     #[test]
     fn falls_back_to_an_empty_library_when_there_are_no_zims() {
         let args = args(&launcher(&[]));
-        assert_eq!(args[6..], ["--library", "/data/kiwix/empty-library.xml"]);
+        assert_eq!(args[7..], ["--library", "/data/kiwix/empty-library.xml"]);
     }
 
     #[test]

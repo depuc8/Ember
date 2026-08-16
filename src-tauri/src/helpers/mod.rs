@@ -62,6 +62,28 @@ impl Helpers {
         }
     }
 
+    pub fn status(&self, service: ServiceId) -> ServiceStatus {
+        self.supervisor(service).status()
+    }
+
+    /// The client for talking to the helpers on 127.0.0.1.
+    pub fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+
+    /// The archives kiwix-serve should be serving: every library that has
+    /// not been removed and whose file is still there.
+    fn served_zims(&self) -> AppResult<Vec<PathBuf>> {
+        Ok(self
+            .db
+            .all_libraries()?
+            .into_iter()
+            .filter(|library| !library.ignored)
+            .map(|library| PathBuf::from(library.path))
+            .filter(|path| path.is_file())
+            .collect())
+    }
+
     pub fn statuses(&self) -> Vec<ServiceStatus> {
         vec![self.kiwix.status(), self.llm.status()]
     }
@@ -183,7 +205,7 @@ impl Helpers {
                     Ok(Arc::new(KiwixLauncher {
                         binary,
                         port: free_port()?,
-                        zims: Vec::new(),
+                        zims: self.served_zims()?,
                         empty_library,
                         parent_pid: std::process::id(),
                         http: self.http.clone(),
