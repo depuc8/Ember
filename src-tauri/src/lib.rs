@@ -1,46 +1,85 @@
+mod catalog;
 mod commands;
 mod db;
+mod downloads;
 mod error;
 mod helpers;
+mod libraries;
+mod opds;
 mod paths;
 mod supervisor;
 mod timeutil;
+mod zim;
 
 use std::sync::Arc;
 
 use tauri::{App, Emitter, Manager, RunEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
+use catalog::Catalog;
 use db::Db;
+use downloads::engine::RetryPolicy;
+use downloads::{DownloadInfo, Downloads};
 use error::{AppError, AppResult};
 use helpers::Helpers;
+use libraries::Libraries;
 use paths::AppPaths;
-use supervisor::ServiceStatus;
+use supervisor::{ServiceId, ServiceState, ServiceStatus};
 
 /// Event carrying a `ServiceStatus` every time a helper changes state.
 const SERVICE_STATUS_EVENT: &str = "service:status";
+/// Event sent, with no payload, when the library list or its metadata changed.
+const LIBRARIES_CHANGED_EVENT: &str = "libraries:changed";
+/// Event sent, with no payload, when a download is added, removed or changes state.
+const DOWNLOADS_CHANGED_EVENT: &str = "downloads:changed";
+/// Event carrying a `DownloadInfo` with live numbers while a transfer runs.
+const DOWNLOAD_PROGRESS_EVENT: &str = "download:progress";
+
+/// Everything the commands work with.
+struct Backend {
+    helpers: Arc<Helpers>,
+    libraries: Arc<Libraries>,
+    catalog: Arc<Catalog>,
+    downloads: Downloads,
+}
 
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            commands::service_statuses,
-            commands::service_logs,
-            commands::start_service,
-            commands::stop_service,
-            commands::restart_service,
-            commands::setup_report,
-            commands::recheck_setup,
-            commands::choose_setup_file,
-            commands::reset_setup_file,
-            commands::open_setup_folder,
-            commands::set_reader_only,
+            commands::helpers::service_statuses,
+            commands::helpers::service_logs,
+            commands::helpers::start_service,
+            commands::helpers::stop_service,
+            commands::helpers::restart_service,
+            commands::helpers::setup_report,
+            commands::helpers::recheck_setup,
+            commands::helpers::choose_setup_file,
+            commands::helpers::reset_setup_file,
+            commands::helpers::open_setup_folder,
+            commands::helpers::set_reader_only,
+            commands::library::list_libraries,
+            commands::library::add_library_files,
+            commands::library::remove_library,
+            commands::library::set_active_library,
+            commands::library::choose_download_dir,
+            commands::library::catalog_search,
+            commands::library::catalog_filters,
+            commands::library::list_downloads,
+            commands::library::start_download,
+            commands::library::pause_download,
+            commands::library::resume_download,
+            commands::library::cancel_download,
         ])
         .setup(|app| {
             match init(app) {
-                Ok(helpers) => {
-                    app.manage(helpers.clone());
+                Ok(backend) => {
+                    let helpers = backend.helpers.clone();
+                    app.manage(backend.helpers);
+                    app.manage(backend.libraries);
+                    app.manage(backend.catalog);
+                    app.manage(backend.downloads);
                     // Start the helpers in the background; the window does
                     // not wait for them.
                     tauri::async_runtime::spawn(async move {
@@ -63,6 +102,10 @@ pub fn run() {
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {
+            // Partial downloads are kept and show up as paused next time.
+            if let Some(downloads) = app.try_state::<Downloads>() {
+                tauri::async_runtime::block_on(downloads.shutdown());
+            }
             if let Some(helpers) = app.try_state::<Arc<Helpers>>() {
                 tauri::async_runtime::block_on(helpers.shutdown());
             }
@@ -71,7 +114,7 @@ pub fn run() {
 }
 
 /// Everything the backend needs before the window is shown.
-fn init(app: &App) -> AppResult<Arc<Helpers>> {
+fn init(app: &App) -> AppResult<Backend> {
     let data_dir = app
         .path()
         .app_data_dir()
@@ -87,18 +130,68 @@ fn init(app: &App) -> AppResult<Arc<Helpers>> {
             backup.display()
         );
     }
-
-    let handle = app.handle().clone();
+    let db = Arc::new(opened.db);
     let runtime = tauri::async_runtime::handle().inner().clone();
-    let helpers = Helpers::new(
-        paths,
-        Arc::new(opened.db),
-        runtime,
+
+    // Status changes go to the UI as events, and to a task that reads the
+    // metadata of the archives whenever kiwix-serve comes up.
+    let (status_sender, mut status_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let handle = app.handle().clone();
+    let helpers = Arc::new(Helpers::new(
+        paths.clone(),
+        db.clone(),
+        runtime.clone(),
         move |status: &ServiceStatus| {
             let _ = handle.emit(SERVICE_STATUS_EVENT, status);
+            let _ = status_sender.send(status.clone());
+        },
+    )?);
+
+    let handle = app.handle().clone();
+    let libraries = Arc::new(Libraries::new(
+        db.clone(),
+        helpers.clone(),
+        paths,
+        move || {
+            let _ = handle.emit(LIBRARIES_CHANGED_EVENT, ());
+        },
+    ));
+    // Before kiwix-serve is first started, so it starts once with everything.
+    libraries.scan_folders()?;
+
+    let reader = libraries.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(status) = status_receiver.recv().await {
+            if status.service == ServiceId::Kiwix && status.state == ServiceState::Ready {
+                if let Err(error) = reader.refresh_metadata().await {
+                    eprintln!("ember: could not read library metadata: {error}");
+                }
+            }
+        }
+    });
+
+    let catalog = Arc::new(Catalog::new()?);
+    let (progress_handle, change_handle) = (app.handle().clone(), app.handle().clone());
+    let downloads = Downloads::new(
+        db,
+        libraries.clone(),
+        catalog.http().clone(),
+        runtime,
+        RetryPolicy::default(),
+        move |info: &DownloadInfo| {
+            let _ = progress_handle.emit(DOWNLOAD_PROGRESS_EVENT, info);
+        },
+        move || {
+            let _ = change_handle.emit(DOWNLOADS_CHANGED_EVENT, ());
         },
     )?;
-    Ok(Arc::new(helpers))
+
+    Ok(Backend {
+        helpers,
+        libraries,
+        catalog,
+        downloads,
+    })
 }
 
 /// Tell the user why Ember cannot start, then quit. The main window stays

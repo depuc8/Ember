@@ -1,6 +1,4 @@
-//! The commands the UI can call. Native dialogs and "open folder" are done
-//! here in Rust, limited to the files and folders Ember owns, so the webview
-//! itself is granted no file-system or shell access.
+//! Commands for the helper programs: their status, logs and setup.
 
 use std::sync::Arc;
 
