@@ -47,6 +47,105 @@ export interface SetupReport {
   reader_only: boolean;
 }
 
+export type LibrarySource = "file" | "folder" | "download";
+
+/** One archive in the library. Everything from `book_name` down is reported by kiwix-serve. */
+export interface Library {
+  /** The UUID from the ZIM header. */
+  id: string;
+  path: string;
+  file_name: string;
+  source: LibrarySource;
+  added_at: string;
+  /** Downloaded by Ember or in one of its folders: may be deleted from disk on removal. */
+  managed: boolean;
+  file_exists: boolean;
+  size_bytes: number | null;
+  /** Null until kiwix-serve has served the archive once. */
+  book_name: string | null;
+  title: string | null;
+  description: string | null;
+  languages: string[];
+  category: string | null;
+  creator: string | null;
+  publisher: string | null;
+  published_at: string | null;
+  article_count: number | null;
+  media_count: number | null;
+  has_fulltext_index: boolean | null;
+  metadata_at: string | null;
+  /** Why the archive cannot be served, if it cannot. */
+  error: string | null;
+}
+
+export interface LibraryList {
+  libraries: Library[];
+  active_id: string | null;
+  download_dir: string;
+}
+
+export interface AddOutcome {
+  added: Library[];
+  failed: { path: string; message: string }[];
+}
+
+export interface CatalogQuery {
+  text: string;
+  language: string | null;
+  category: string | null;
+  start: number;
+}
+
+export interface CatalogBook {
+  id: string;
+  title: string;
+  description: string;
+  languages: string[];
+  name: string;
+  flavour: string;
+  category: string;
+  creator: string;
+  publisher: string;
+  published_at: string | null;
+  article_count: number | null;
+  media_count: number | null;
+  has_fulltext_index: boolean | null;
+  size_bytes: number | null;
+  file_name: string;
+}
+
+export interface CatalogPage {
+  total: number;
+  start: number;
+  books: CatalogBook[];
+}
+
+export interface CatalogFilters {
+  languages: { code: string; name: string; count: number | null }[];
+  categories: string[];
+}
+
+export type DownloadStatus =
+  | "connecting"
+  | "downloading"
+  | "retrying"
+  | "verifying"
+  | "paused"
+  | "failed";
+
+export interface DownloadInfo {
+  /** The UUID of the book in the catalog. */
+  id: string;
+  title: string;
+  file_name: string;
+  dest_dir: string;
+  status: DownloadStatus;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  bytes_per_second: number | null;
+  error: string | null;
+}
+
 /** False when the UI is opened in a plain browser, where there is no backend. */
 export const hasBackend = isTauri;
 
@@ -77,6 +176,30 @@ export const ipc = {
   openSetupFolder: (item: SetupItemId) => invoke<void>("open_setup_folder", { item }),
   setReaderOnly: (enabled: boolean) => invoke<SetupReport>("set_reader_only", { enabled }),
 
+  listLibraries: () => invoke<LibraryList>("list_libraries"),
+  /** Opens a file dialog. Resolves to null if the user cancelled it. */
+  addLibraryFiles: () => invoke<AddOutcome | null>("add_library_files"),
+  removeLibrary: (id: string, deleteFile: boolean) =>
+    invoke<void>("remove_library", { id, deleteFile }),
+  setActiveLibrary: (id: string) => invoke<void>("set_active_library", { id }),
+  /** Opens a folder dialog. Resolves to the new folder, or null if cancelled. */
+  chooseDownloadDir: () => invoke<string | null>("choose_download_dir"),
+
+  catalogSearch: (query: CatalogQuery) => invoke<CatalogPage>("catalog_search", { query }),
+  catalogFilters: () => invoke<CatalogFilters>("catalog_filters"),
+
+  listDownloads: () => invoke<DownloadInfo[]>("list_downloads"),
+  startDownload: (id: string) => invoke<void>("start_download", { id }),
+  pauseDownload: (id: string) => invoke<void>("pause_download", { id }),
+  resumeDownload: (id: string) => invoke<void>("resume_download", { id }),
+  cancelDownload: (id: string) => invoke<void>("cancel_download", { id }),
+
   onServiceStatus: (handler: (status: ServiceStatus) => void): Promise<UnlistenFn> =>
     listen<ServiceStatus>("service:status", (event) => handler(event.payload)),
+  onLibrariesChanged: (handler: () => void): Promise<UnlistenFn> =>
+    listen("libraries:changed", () => handler()),
+  onDownloadsChanged: (handler: () => void): Promise<UnlistenFn> =>
+    listen("downloads:changed", () => handler()),
+  onDownloadProgress: (handler: (info: DownloadInfo) => void): Promise<UnlistenFn> =>
+    listen<DownloadInfo>("download:progress", (event) => handler(event.payload)),
 };

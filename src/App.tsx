@@ -4,6 +4,8 @@ import { StatusBar } from "./components/layout/StatusBar";
 import { Workspace } from "./components/layout/Workspace";
 import { SetupScreen } from "./components/setup/SetupScreen";
 import { LogDrawer } from "./components/status/LogDrawer";
+import { useDownloadsStore } from "./store/downloads";
+import { useLibrariesStore } from "./store/libraries";
 import { useServicesStore } from "./store/services";
 import { useSetupStore } from "./store/setup";
 import { useUiStore } from "./store/ui";
@@ -27,11 +29,15 @@ import { useUiStore } from "./store/ui";
  */
 export default function App() {
   const connectServices = useServicesStore((s) => s.connect);
+  const connectLibraries = useLibrariesStore((s) => s.connect);
+  const connectDownloads = useDownloadsStore((s) => s.connect);
   const loadSetup = useSetupStore((s) => s.load);
   const setupOpen = useSetupStore((s) => s.open);
   const logDrawer = useUiStore((s) => s.logDrawer);
 
   useEffect(() => connectServices(), [connectServices]);
+  useEffect(() => connectLibraries(), [connectLibraries]);
+  useEffect(() => connectDownloads(), [connectDownloads]);
   useEffect(() => {
     void loadSetup();
   }, [loadSetup]);
