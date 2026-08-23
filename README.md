@@ -47,6 +47,15 @@ and the folder, and lets you pick a file elsewhere instead. Both helpers
 listen on `127.0.0.1` only, on a port chosen at launch, and are stopped when
 Ember exits.
 
+### Libraries and downloads
+
+ZIM archives are used where they are; adding one does not copy it. Archives
+placed in `libraries/` under the app data folder, or in the download folder
+you choose in the catalog dialog, are listed automatically. Downloads from
+the Kiwix catalog are written to a `.part` file, resumed with range requests
+after an interruption, and checked against the published SHA-256 before they
+are added.
+
 Other useful commands:
 
 | Command             | What it does                               |
