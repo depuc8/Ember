@@ -256,12 +256,13 @@ impl Downloads {
     /// Stop every transfer, keeping partial files. Called when the app exits;
     /// the downloads show up as paused next time.
     pub async fn shutdown(&self) {
-        let running: Vec<Active> = self.active().drain().map(|(_, active)| active).collect();
-        for active in &running {
+        let running: Vec<(String, Active)> = self.active().drain().collect();
+        for (_, active) in &running {
             active.cancel.cancel();
         }
-        for active in running {
+        for (id, active) in running {
             let _ = tokio::time::timeout(STOP_WAIT, active.task).await;
+            self.remember_facts(&id, &active.progress);
         }
     }
 
@@ -700,6 +701,8 @@ mod tests {
         // The app exits: transfers stop, partial files stay.
         f.downloads.shutdown().await;
         assert_eq!(std::fs::metadata(f.part()).unwrap().len(), 50_000);
+        // What was learned from the server is kept for the resume.
+        assert_eq!(f.db.download("book-1").unwrap().unwrap().sha256, Some(f.server.sha256()));
 
         // The next launch creates a new manager over the same database.
         let next = Downloads::new(
