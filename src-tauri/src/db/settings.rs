@@ -18,6 +18,8 @@ pub mod keys {
     pub const ACTIVE_LIBRARY: &str = "active_library";
     /// Folder catalog downloads are saved to. Absent: `<app data>/libraries/`.
     pub const DOWNLOAD_DIR: &str = "download_dir";
+    /// "1" while articles are shown with the dark rendering.
+    pub const VIEWER_DARK: &str = "viewer_dark";
 }
 
 impl Db {

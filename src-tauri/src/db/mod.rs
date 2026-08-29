@@ -4,10 +4,12 @@
 mod downloads;
 mod libraries;
 mod settings;
+mod viewer;
 
 pub use downloads::{DownloadRow, DownloadState, NewDownload};
 pub use libraries::{LibraryMeta, LibraryRow, LibrarySource};
 pub use settings::keys;
+pub use viewer::{Bookmark, HistoryEntry, SavedTab, HISTORY_LIMIT};
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -68,6 +70,32 @@ const MIGRATIONS: &[&str] = &[
         error       TEXT,
         created_at  TEXT NOT NULL,
         updated_at  TEXT NOT NULL
+     ) STRICT;",
+    // 4: the article viewer. A page is identified by the library it is in
+    // and its path inside that library, so entries survive a renamed file
+    // or a kiwix-serve restart.
+    "CREATE TABLE bookmarks (
+        id         INTEGER PRIMARY KEY,
+        library_id TEXT NOT NULL,
+        path       TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (library_id, path)
+     ) STRICT;
+     CREATE TABLE history (
+        id         INTEGER PRIMARY KEY,
+        library_id TEXT NOT NULL,
+        path       TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        visited_at TEXT NOT NULL
+     ) STRICT;
+     CREATE INDEX history_by_time ON history (visited_at DESC, id DESC);
+     CREATE TABLE tabs (
+        position   INTEGER PRIMARY KEY,
+        library_id TEXT NOT NULL,
+        path       TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        active     INTEGER NOT NULL DEFAULT 0
      ) STRICT;",
 ];
 
@@ -213,7 +241,7 @@ mod tests {
                 let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
                 assert_eq!(id, APPLICATION_ID);
                 assert_eq!(version, MIGRATIONS.len() as i64);
-                assert_eq!(table_names(conn), ["downloads", "libraries", "settings"]);
+                assert_eq!(table_names(conn), ["bookmarks", "downloads", "history", "libraries", "settings", "tabs"]);
                 Ok(())
             })
             .unwrap();
@@ -272,7 +300,7 @@ mod tests {
         opened
             .db
             .with(|conn| {
-                assert_eq!(table_names(conn), ["downloads", "libraries", "settings"]);
+                assert_eq!(table_names(conn), ["bookmarks", "downloads", "history", "libraries", "settings", "tabs"]);
                 let rows: i64 = conn.query_row("SELECT count(*) FROM libraries", [], |r| r.get(0))?;
                 assert_eq!(rows, 0);
                 Ok(())
