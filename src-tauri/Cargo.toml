@@ -26,6 +26,8 @@ time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 thiserror = "2"
 quick-xml = "0.39.4"
 sha2 = "0.10.9"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
