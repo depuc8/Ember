@@ -4,3 +4,4 @@
 
 pub mod helpers;
 pub mod library;
+pub mod viewer;

@@ -9,6 +9,7 @@ mod opds;
 mod paths;
 mod supervisor;
 mod timeutil;
+mod viewer;
 mod zim;
 
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use helpers::Helpers;
 use libraries::Libraries;
 use paths::AppPaths;
 use supervisor::{ServiceId, ServiceState, ServiceStatus};
+use viewer::ViewerProxy;
 
 /// Event carrying a `ServiceStatus` every time a helper changes state.
 const SERVICE_STATUS_EVENT: &str = "service:status";
@@ -37,10 +39,12 @@ const DOWNLOAD_PROGRESS_EVENT: &str = "download:progress";
 
 /// Everything the commands work with.
 struct Backend {
+    db: Arc<Db>,
     helpers: Arc<Helpers>,
     libraries: Arc<Libraries>,
     catalog: Arc<Catalog>,
     downloads: Downloads,
+    viewer: Arc<ViewerProxy>,
 }
 
 pub fn run() {
@@ -71,11 +75,25 @@ pub fn run() {
             commands::library::pause_download,
             commands::library::resume_download,
             commands::library::cancel_download,
+            commands::viewer::viewer_info,
+            commands::viewer::set_viewer_dark,
+            commands::viewer::list_bookmarks,
+            commands::viewer::add_bookmark,
+            commands::viewer::remove_bookmark,
+            commands::viewer::list_history,
+            commands::viewer::record_visit,
+            commands::viewer::remove_history_entry,
+            commands::viewer::clear_history,
+            commands::viewer::saved_tabs,
+            commands::viewer::save_tabs,
+            commands::viewer::open_external,
         ])
         .setup(|app| {
             match init(app) {
                 Ok(backend) => {
                     let helpers = backend.helpers.clone();
+                    app.manage(backend.db);
+                    app.manage(backend.viewer);
                     app.manage(backend.helpers);
                     app.manage(backend.libraries);
                     app.manage(backend.catalog);
@@ -170,10 +188,21 @@ fn init(app: &App) -> AppResult<Backend> {
         }
     });
 
+    // The viewer's own address: stable for the whole run, whatever port
+    // kiwix-serve happens to be on.
+    let kiwix = helpers.clone();
+    let viewer = {
+        let _in_runtime = runtime.enter();
+        Arc::new(ViewerProxy::start(Arc::new(move || {
+            let status = kiwix.status(ServiceId::Kiwix);
+            status.port.filter(|_| status.state == ServiceState::Ready)
+        }))?)
+    };
+
     let catalog = Arc::new(Catalog::new()?);
     let (progress_handle, change_handle) = (app.handle().clone(), app.handle().clone());
     let downloads = Downloads::new(
-        db,
+        db.clone(),
         libraries.clone(),
         catalog.http().clone(),
         runtime,
@@ -187,10 +216,12 @@ fn init(app: &App) -> AppResult<Backend> {
     )?;
 
     Ok(Backend {
+        db,
         helpers,
         libraries,
         catalog,
         downloads,
+        viewer,
     })
 }
 
