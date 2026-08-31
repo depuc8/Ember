@@ -27,7 +27,6 @@
 
   // --- dark rendering --------------------------------------------------------
 
-  var DARK_KEY = "ember.dark";
   // Invert the page, then invert media back so pictures keep their colours.
   var DARK_CSS =
     "html{filter:invert(1) hue-rotate(180deg);background-color:#fff !important}" +
@@ -47,13 +46,9 @@
     }
   }
 
-  // The choice is kept in this origin's storage so a page is dark from its
-  // first paint, before the app has had a chance to say so.
-  try {
-    applyDark(localStorage.getItem(DARK_KEY) === "1");
-  } catch (error) {
-    // Storage unavailable: the app's message below still applies it.
-  }
+  // The proxy writes the current setting in front of this script, so the
+  // page is dark from its first paint.
+  applyDark(window.__emberDark === true);
 
   // --- where the tab is ------------------------------------------------------
 
@@ -120,15 +115,12 @@
       post({ type: "pdf", url: url.href, title: (link.textContent || "").trim() });
       return;
     }
-    var newTab =
-      event.button === 1 ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      link.getAttribute("target") === "_blank";
-    if (newTab) {
+    // Middle click and Ctrl+click open a tab behind the current one, the
+    // way browsers do; Shift+click and target="_blank" switch to it.
+    var background = event.button === 1 || event.ctrlKey || event.metaKey;
+    if (background || event.shiftKey || link.getAttribute("target") === "_blank") {
       event.preventDefault();
-      post({ type: "open-tab", url: url.href });
+      post({ type: "open-tab", url: url.href, background: background });
     }
   }
   document.addEventListener("click", onClick, true);
@@ -137,7 +129,11 @@
   // Pop-ups become tabs.
   window.open = function (url) {
     try {
-      post({ type: "open-tab", url: new URL(String(url || ""), document.baseURI).href });
+      post({
+        type: "open-tab",
+        url: new URL(String(url || ""), document.baseURI).href,
+        background: false,
+      });
     } catch (error) {
       // Not a usable address.
     }
@@ -151,13 +147,7 @@
     var data = event.data;
     if (!data || data.target !== "ember-bridge") return;
     if (data.type === "theme") {
-      var dark = !!data.dark;
-      try {
-        localStorage.setItem(DARK_KEY, dark ? "1" : "0");
-      } catch (error) {
-        // Applies to this page only, then.
-      }
-      applyDark(dark);
+      applyDark(!!data.dark);
     } else if (data.type === "reload") {
       location.reload();
     } else if (data.type === "report") {

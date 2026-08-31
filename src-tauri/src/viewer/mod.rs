@@ -13,6 +13,7 @@
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -70,10 +71,13 @@ struct State {
     port: u16,
     upstream: Upstream,
     http: reqwest::Client,
+    /// Whether pages should start out with the dark rendering.
+    dark: Arc<AtomicBool>,
 }
 
 pub struct ViewerProxy {
     port: u16,
+    dark: Arc<AtomicBool>,
     accepting: tokio::task::JoinHandle<()>,
 }
 
@@ -86,7 +90,7 @@ impl Drop for ViewerProxy {
 impl ViewerProxy {
     /// Start listening on a free loopback port. Must be called from within
     /// the Tokio runtime.
-    pub fn start(upstream: Upstream) -> std::io::Result<Self> {
+    pub fn start(upstream: Upstream, dark: bool) -> std::io::Result<Self> {
         let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let listener = TcpListener::from_std(listener)?;
@@ -99,10 +103,12 @@ impl ViewerProxy {
             .connect_timeout(Duration::from_secs(2))
             .build()
             .map_err(std::io::Error::other)?;
+        let dark = Arc::new(AtomicBool::new(dark));
         let state = Arc::new(State {
             port,
             upstream,
             http,
+            dark: dark.clone(),
         });
 
         let accepting = tokio::spawn(async move {
@@ -119,7 +125,17 @@ impl ViewerProxy {
                 });
             }
         });
-        Ok(Self { port, accepting })
+        Ok(Self {
+            port,
+            dark,
+            accepting,
+        })
+    }
+
+    /// Choose how pages loaded from now on start out. Pages already open
+    /// are switched by the app itself.
+    pub fn set_dark(&self, dark: bool) {
+        self.dark.store(dark, Ordering::Relaxed);
     }
 
     /// The origin article URLs are built on, e.g. `http://127.0.0.1:43210`.
@@ -146,8 +162,9 @@ async fn respond(state: &State, request: Request<Incoming>) -> Response<Body> {
     if request.uri().path() == BRIDGE_PATH {
         return Response::builder()
             .header(header::CONTENT_TYPE, "text/javascript; charset=utf-8")
-            .header(header::CACHE_CONTROL, "no-cache")
-            .body(Body::from(BRIDGE_JS))
+            // Never cached: it carries the current dark setting.
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from(bridge_script(state.dark.load(Ordering::Relaxed))))
             .expect("a static response is valid");
     }
 
@@ -221,6 +238,12 @@ async fn respond(state: &State, request: Request<Incoming>) -> Response<Body> {
     response
 }
 
+/// The bridge script, told whether to start dark. Sending the setting with
+/// the script, which runs before the page is painted, avoids a white flash.
+fn bridge_script(dark: bool) -> String {
+    format!("window.__emberDark = {dark};\n{BRIDGE_JS}")
+}
+
 /// True if the request was addressed to this server's own loopback address.
 fn host_is_ours(headers: &HeaderMap, port: u16) -> bool {
     let Some(host) = headers.get(header::HOST).and_then(|value| value.to_str().ok()) else {
@@ -289,7 +312,7 @@ fn end_of_open_tag(page: &[u8], name: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU16, Ordering};
+    use std::sync::atomic::AtomicU16;
     use std::sync::Mutex;
 
     fn injected(page: &str) -> String {
@@ -465,9 +488,10 @@ mod tests {
             let kiwix = FakeKiwix::start().await;
             let kiwix_port = Arc::new(AtomicU16::new(kiwix.port));
             let current = kiwix_port.clone();
-            let proxy = ViewerProxy::start(Arc::new(move || {
-                Some(current.load(Ordering::SeqCst)).filter(|port| *port != 0)
-            }))
+            let proxy = ViewerProxy::start(
+                Arc::new(move || Some(current.load(Ordering::SeqCst)).filter(|port| *port != 0)),
+                false,
+            )
             .unwrap();
             let http = reqwest::Client::builder()
                 .no_proxy()
@@ -525,8 +549,23 @@ mod tests {
             .to_str()
             .unwrap()
             .starts_with("text/javascript"));
-        assert_eq!(response.text().await.unwrap(), BRIDGE_JS);
+        assert_eq!(
+            response.text().await.unwrap(),
+            format!("window.__emberDark = false;\n{BRIDGE_JS}")
+        );
         assert!(s.kiwix.seen.lock().unwrap().is_empty(), "not forwarded");
+    }
+
+    #[tokio::test]
+    async fn the_bridge_script_carries_the_current_dark_setting() {
+        let s = Setup::new().await;
+        s.proxy.set_dark(true);
+        let script = s.get(BRIDGE_PATH).await.text().await.unwrap();
+        assert!(script.starts_with("window.__emberDark = true;\n"), "{}", &script[..40]);
+
+        s.proxy.set_dark(false);
+        let script = s.get(BRIDGE_PATH).await.text().await.unwrap();
+        assert!(script.starts_with("window.__emberDark = false;\n"));
     }
 
     #[tokio::test]

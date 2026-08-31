@@ -193,10 +193,12 @@ fn init(app: &App) -> AppResult<Backend> {
     let kiwix = helpers.clone();
     let viewer = {
         let _in_runtime = runtime.enter();
-        Arc::new(ViewerProxy::start(Arc::new(move || {
+        let dark = db.get_setting(db::keys::VIEWER_DARK)?.as_deref() == Some("1");
+        let upstream = Arc::new(move || {
             let status = kiwix.status(ServiceId::Kiwix);
             status.port.filter(|_| status.state == ServiceState::Ready)
-        }))?)
+        });
+        Arc::new(ViewerProxy::start(upstream, dark)?)
     };
 
     let catalog = Arc::new(Catalog::new()?);

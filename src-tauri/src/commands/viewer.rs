@@ -30,8 +30,14 @@ pub fn viewer_info(proxy: State<'_, Arc<ViewerProxy>>, db: DbState<'_>) -> AppRe
 }
 
 #[tauri::command]
-pub fn set_viewer_dark(db: DbState<'_>, dark: bool) -> AppResult<()> {
-    db.set_setting(keys::VIEWER_DARK, if dark { "1" } else { "0" })
+pub fn set_viewer_dark(
+    proxy: State<'_, Arc<ViewerProxy>>,
+    db: DbState<'_>,
+    dark: bool,
+) -> AppResult<()> {
+    db.set_setting(keys::VIEWER_DARK, if dark { "1" } else { "0" })?;
+    proxy.set_dark(dark);
+    Ok(())
 }
 
 // --- bookmarks ---------------------------------------------------------------
