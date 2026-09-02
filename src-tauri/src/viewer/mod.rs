@@ -64,6 +64,15 @@ const STARTING_PAGE: &str = concat!(
     "<script>setTimeout(function(){location.reload()},700)</script></body></html>"
 );
 
+/// Sent instead of a PDF when a tab navigates to one. The webview cannot
+/// display PDFs itself; this page's bridge script tells the app, which shows
+/// the file in its own PDF viewer (fetching it without this substitution).
+const PDF_PAGE: &str = concat!(
+    "<!doctype html><html><head><meta charset=\"utf-8\">",
+    "<meta name=\"ember-pdf\" content=\"1\"><title></title>",
+    "<script src=\"/__ember__/bridge.js\"></script></head><body></body></html>"
+);
+
 /// Tells the proxy which port kiwix-serve is on right now, if it is ready.
 pub type Upstream = Arc<dyn Fn() -> Option<u16> + Send + Sync>;
 
@@ -178,6 +187,7 @@ async fn respond(state: &State, request: Request<Incoming>) -> Response<Body> {
         .unwrap_or("/");
     let url = format!("http://127.0.0.1:{kiwix_port}{path_and_query}");
 
+    let navigation = is_navigation(request.headers());
     let mut forwarded = state.http.request(method.clone(), url);
     for name in &FORWARDED_REQUEST_HEADERS {
         if let Some(value) = request.headers().get(name) {
@@ -203,15 +213,33 @@ async fn respond(state: &State, request: Request<Incoming>) -> Response<Body> {
         HeaderValue::from_static("Accept-Ranges, Content-Length, Content-Range"),
     );
 
-    let is_html = upstream
+    let content_type = upstream
         .headers()
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("text/html"));
+        .map(|value| value.trim_start().to_ascii_lowercase())
+        .unwrap_or_default();
+    let is_html = content_type.starts_with("text/html");
 
-    // Every page with a body gets the script, error pages included, so the
-    // app always knows where a tab ended up. Redirects have nothing to edit.
-    let body = if is_html && !status.is_redirection() && method == Method::GET {
+    // A tab that navigates to a PDF gets a page that hands it to the app's
+    // PDF viewer. What a file is comes from its content type, never its name.
+    if navigation
+        && method == Method::GET
+        && status == StatusCode::OK
+        && content_type.starts_with("application/pdf")
+    {
+        return Response::builder()
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from(PDF_PAGE))
+            .expect("a static response is valid");
+    }
+
+    // Every complete page gets the script, error pages included, so the app
+    // always knows where a tab ended up. A partial response (a range) or one
+    // without a body (a redirect, "not modified") must not be touched.
+    let whole_page = status == StatusCode::OK || status.is_client_error() || status.is_server_error();
+    let body = if is_html && whole_page && method == Method::GET {
         match upstream.bytes().await {
             Ok(page) => {
                 let page = inject_bridge(&page);
@@ -236,6 +264,17 @@ async fn respond(state: &State, request: Request<Incoming>) -> Response<Body> {
     *response.status_mut() = status;
     *response.headers_mut() = headers;
     response
+}
+
+/// True if the request is a tab or frame loading a document, as opposed to
+/// a page fetching a resource. Browsers say so in `Sec-Fetch-Dest`; without
+/// it, a document load is recognised by asking for HTML.
+fn is_navigation(headers: &HeaderMap) -> bool {
+    let text = |name: HeaderName| headers.get(name).and_then(|value| value.to_str().ok());
+    match text(HeaderName::from_static("sec-fetch-dest")) {
+        Some(dest) => matches!(dest, "document" | "iframe" | "frame"),
+        None => text(header::ACCEPT).is_some_and(|accept| accept.contains("text/html")),
+    }
 }
 
 /// The bridge script, told whether to start dark. Sending the setting with
@@ -462,6 +501,24 @@ mod tests {
                         .body(Body::from(media))
                         .unwrap(),
                 },
+                "/content/book/manual" => Response::builder()
+                    .header(header::CONTENT_TYPE, "application/pdf")
+                    .header(header::ACCEPT_RANGES, "bytes")
+                    .body(Body::from("%PDF-1.4 pretend"))
+                    .unwrap(),
+                "/content/book/Long" => match range.as_deref() {
+                    Some("bytes=6-11") => Response::builder()
+                        .status(StatusCode::PARTIAL_CONTENT)
+                        .header(header::CONTENT_TYPE, "text/html")
+                        .header(header::CONTENT_RANGE, "bytes 6-11/63")
+                        .body(Body::from(ARTICLE.as_bytes()[6..12].to_vec()))
+                        .unwrap(),
+                    _ => Response::builder()
+                        .status(StatusCode::NOT_MODIFIED)
+                        .header(header::CONTENT_TYPE, "text/html")
+                        .body(Body::from(""))
+                        .unwrap(),
+                },
                 "/search" => Response::builder()
                     .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
                     .body(Body::from(format!("<html><body>{target}</body></html>")))
@@ -671,6 +728,62 @@ mod tests {
             .unwrap();
         assert_eq!(rebound.status(), StatusCode::FORBIDDEN);
         assert!(s.kiwix.seen.lock().unwrap().is_empty(), "neither reached kiwix-serve");
+    }
+
+    #[tokio::test]
+    async fn partial_and_bodiless_html_responses_are_left_exactly_as_they_are() {
+        let s = Setup::new().await;
+        let url = format!("{}/content/book/Long", s.proxy.origin());
+
+        let part = s.http.get(&url).header(header::RANGE, "bytes=6-11").send().await.unwrap();
+        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 6-11/63");
+        assert_eq!(part.text().await.unwrap(), "<head>", "the six bytes asked for, nothing added");
+
+        let unchanged = s.http.get(&url).send().await.unwrap();
+        assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
+        assert!(unchanged.bytes().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_tab_navigating_to_a_pdf_gets_a_page_that_hands_it_to_the_app() {
+        let s = Setup::new().await;
+        let url = format!("{}/content/book/manual", s.proxy.origin());
+
+        // The address has no .pdf in it: the content type decides.
+        for (name, value) in [("sec-fetch-dest", "iframe"), ("accept", "text/html,application/xhtml+xml")] {
+            let page = s.http.get(&url).header(name, value).send().await.unwrap();
+            assert_eq!(page.status(), StatusCode::OK);
+            assert!(page.headers()[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/html"));
+            let html = page.text().await.unwrap();
+            assert!(html.contains("ember-pdf") && html.contains(BRIDGE_PATH), "{html}");
+        }
+
+        // The PDF viewer fetching the same address gets the real file.
+        for (name, value) in [("sec-fetch-dest", "empty"), ("accept", "*/*")] {
+            let file = s.http.get(&url).header(name, value).send().await.unwrap();
+            assert_eq!(file.headers()[header::CONTENT_TYPE], "application/pdf");
+            assert_eq!(file.text().await.unwrap(), "%PDF-1.4 pretend");
+        }
+    }
+
+    #[test]
+    fn tells_document_loads_from_resource_fetches() {
+        let headers = |pairs: &[(&'static str, &'static str)]| {
+            let mut map = HeaderMap::new();
+            for (name, value) in pairs {
+                map.insert(HeaderName::from_static(name), HeaderValue::from_static(value));
+            }
+            map
+        };
+        assert!(is_navigation(&headers(&[("sec-fetch-dest", "iframe")])));
+        assert!(is_navigation(&headers(&[("sec-fetch-dest", "document")])));
+        // When the browser says what it is, that wins over the Accept header.
+        assert!(!is_navigation(&headers(&[("sec-fetch-dest", "empty"), ("accept", "text/html")])));
+        assert!(!is_navigation(&headers(&[("sec-fetch-dest", "image")])));
+        assert!(is_navigation(&headers(&[("accept", "text/html,*/*;q=0.8")])));
+        assert!(!is_navigation(&headers(&[("accept", "*/*")])));
+        assert!(!is_navigation(&headers(&[])));
     }
 
     #[tokio::test]

@@ -37,6 +37,22 @@ const DOWNLOADS_CHANGED_EVENT: &str = "downloads:changed";
 /// Event carrying a `DownloadInfo` with live numbers while a transfer runs.
 const DOWNLOAD_PROGRESS_EVENT: &str = "download:progress";
 
+/// How long to wait for the UI to announce itself before showing the window regardless.
+const SHOW_WINDOW_FALLBACK: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// Show the main window. Safe to call more than once.
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+    }
+}
+
+/// Called by the UI after its first paint.
+#[tauri::command]
+fn frontend_ready(app: tauri::AppHandle) {
+    show_main_window(&app);
+}
+
 /// Everything the commands work with.
 struct Backend {
     db: Arc<Db>,
@@ -52,6 +68,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            frontend_ready,
             commands::helpers::service_statuses,
             commands::helpers::service_logs,
             commands::helpers::start_service,
@@ -105,11 +122,15 @@ pub fn run() {
                             eprintln!("ember: could not start the helpers: {error}");
                         }
                     });
-                    // The window is created hidden so it never shows before
-                    // the backend it talks to exists.
-                    if let Some(window) = app.get_webview_window("main") {
-                        window.show()?;
-                    }
+                    // The window is created hidden and shown by the UI once
+                    // it has drawn itself (`frontend_ready`), so it never
+                    // appears blank. If the UI fails to load, show it anyway
+                    // rather than leave the app invisible.
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(SHOW_WINDOW_FALLBACK).await;
+                        show_main_window(&handle);
+                    });
                 }
                 Err(error) => fail_to_start(app, &error),
             }
