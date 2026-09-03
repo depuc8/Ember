@@ -56,6 +56,16 @@ the Kiwix catalog are written to a `.part` file, resumed with range requests
 after an interruption, and checked against the published SHA-256 before they
 are added.
 
+### The article viewer
+
+Articles are shown in an iframe served by a small loopback-only proxy that
+Ember runs in front of `kiwix-serve`. The proxy adds one script to each page
+so the app can follow where a tab is; everything else, including
+`kiwix-serve`'s own content security policy, passes through untouched.
+Archived pages never load anything from the internet, and a link that leads
+there is only handed to your system browser after you confirm it. PDFs open
+in a bundled pdf.js viewer.
+
 Other useful commands:
 
 | Command             | What it does                               |
