@@ -146,6 +146,37 @@ export interface DownloadInfo {
   error: string | null;
 }
 
+export interface ViewerInfo {
+  /** Origin article URLs are built on, e.g. `http://127.0.0.1:43210`. */
+  origin: string;
+  /** Whether articles are shown with the dark rendering. */
+  dark: boolean;
+}
+
+/** A page is identified by the library it is in and its path inside it. */
+export interface Bookmark {
+  id: number;
+  library_id: string;
+  path: string;
+  title: string;
+  created_at: string;
+}
+
+export interface HistoryEntry {
+  id: number;
+  library_id: string;
+  path: string;
+  title: string;
+  visited_at: string;
+}
+
+export interface SavedTab {
+  library_id: string;
+  path: string;
+  title: string;
+  active: boolean;
+}
+
 /** False when the UI is opened in a plain browser, where there is no backend. */
 export const hasBackend = isTauri;
 
@@ -160,6 +191,9 @@ export function errorMessage(error: unknown): string {
 }
 
 export const ipc = {
+  /** Tell the backend the UI has drawn itself, so the window can be shown. */
+  frontendReady: () => invoke<void>("frontend_ready"),
+
   serviceStatuses: () => invoke<ServiceStatus[]>("service_statuses"),
   serviceLogs: (service: ServiceId, after: number) =>
     invoke<LogLine[]>("service_logs", { service, after }),
@@ -193,6 +227,22 @@ export const ipc = {
   pauseDownload: (id: string) => invoke<void>("pause_download", { id }),
   resumeDownload: (id: string) => invoke<void>("resume_download", { id }),
   cancelDownload: (id: string) => invoke<void>("cancel_download", { id }),
+
+  viewerInfo: () => invoke<ViewerInfo>("viewer_info"),
+  setViewerDark: (dark: boolean) => invoke<void>("set_viewer_dark", { dark }),
+  listBookmarks: () => invoke<Bookmark[]>("list_bookmarks"),
+  addBookmark: (libraryId: string, path: string, title: string) =>
+    invoke<Bookmark>("add_bookmark", { libraryId, path, title }),
+  removeBookmark: (id: number) => invoke<void>("remove_bookmark", { id }),
+  listHistory: () => invoke<HistoryEntry[]>("list_history"),
+  recordVisit: (libraryId: string, path: string, title: string) =>
+    invoke<void>("record_visit", { libraryId, path, title }),
+  removeHistoryEntry: (id: number) => invoke<void>("remove_history_entry", { id }),
+  clearHistory: () => invoke<void>("clear_history"),
+  savedTabs: () => invoke<SavedTab[]>("saved_tabs"),
+  saveTabs: (tabs: SavedTab[]) => invoke<void>("save_tabs", { tabs }),
+  /** Hand a web or mail address to the system browser. */
+  openExternal: (url: string) => invoke<void>("open_external", { url }),
 
   onServiceStatus: (handler: (status: ServiceStatus) => void): Promise<UnlistenFn> =>
     listen<ServiceStatus>("service:status", (event) => handler(event.payload)),

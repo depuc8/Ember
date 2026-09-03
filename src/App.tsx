@@ -4,6 +4,7 @@ import { StatusBar } from "./components/layout/StatusBar";
 import { Workspace } from "./components/layout/Workspace";
 import { SetupScreen } from "./components/setup/SetupScreen";
 import { LogDrawer } from "./components/status/LogDrawer";
+import { hasBackend, ipc } from "./lib/ipc";
 import { useDownloadsStore } from "./store/downloads";
 import { useLibrariesStore } from "./store/libraries";
 import { useServicesStore } from "./store/services";
@@ -34,6 +35,13 @@ export default function App() {
   const loadSetup = useSetupStore((s) => s.load);
   const setupOpen = useSetupStore((s) => s.open);
   const logDrawer = useUiStore((s) => s.logDrawer);
+
+  // The window starts hidden; reveal it once this first render is on screen.
+  useEffect(() => {
+    if (!hasBackend()) return;
+    const frame = requestAnimationFrame(() => void ipc.frontendReady().catch(() => {}));
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => connectServices(), [connectServices]);
   useEffect(() => connectLibraries(), [connectLibraries]);

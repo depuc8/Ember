@@ -4,6 +4,7 @@ import type { Library } from "../../lib/ipc";
 import { useCatalogStore } from "../../store/catalog";
 import { useDownloadsStore } from "../../store/downloads";
 import { useLibrariesStore } from "../../store/libraries";
+import { useViewerStore } from "../../store/viewer";
 import { PanelHeader } from "../layout/PanelHeader";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
@@ -30,6 +31,8 @@ export function LibrarySidebar() {
 
   const catalogOpen = useCatalogStore((s) => s.open);
   const showCatalog = useCatalogStore((s) => s.show);
+
+  const openLibrary = useViewerStore((s) => s.openLibrary);
 
   const [removing, setRemoving] = useState<Library | null>(null);
 
@@ -75,7 +78,11 @@ export function LibrarySidebar() {
               key={library.id}
               library={library}
               active={library.id === activeId}
-              onSelect={() => void setActive(library.id)}
+              onSelect={() => {
+                // Choosing a library also shows it in the viewer.
+                void setActive(library.id);
+                openLibrary(library);
+              }}
               onRemove={() => setRemoving(library)}
             />
           ))}

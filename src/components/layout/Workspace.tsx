@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChatPanel } from "../chat/ChatPanel";
 import { LibrarySidebar } from "../library/LibrarySidebar";
-import { ArticleViewer } from "../viewer/ArticleViewer";
+import { Viewer } from "../viewer/Viewer";
 import { fitPanels, PANEL_LIMITS, useLayoutStore } from "../../store/layout";
 import { ResizeHandle } from "./ResizeHandle";
 
@@ -47,7 +47,7 @@ export function Workspace() {
       />
 
       <main className="min-w-0 flex-1 overflow-hidden">
-        <ArticleViewer />
+        <Viewer />
       </main>
 
       <ResizeHandle
