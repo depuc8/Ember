@@ -27,6 +27,19 @@ pub struct Helpers {
     http: reqwest::Client,
     kiwix: Supervisor,
     llm: Supervisor,
+    /// Made up afresh on every run and required by llama-server on every
+    /// request, so that only Ember can use the model.
+    llm_api_key: String,
+}
+
+/// Where the language model answers, and the key it requires.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LlmEndpoint {
+    /// e.g. `http://127.0.0.1:43211`
+    pub base_url: String,
+    pub api_key: String,
+    /// The context window the model was started with, in tokens.
+    pub context_size: u32,
 }
 
 impl Helpers {
@@ -49,6 +62,7 @@ impl Helpers {
                 Box::new(on_status.clone()),
             ),
             llm: Supervisor::new(ServiceId::Llm, runtime, Box::new(on_status)),
+            llm_api_key: random_key()?,
             paths,
             db,
             http,
@@ -69,6 +83,19 @@ impl Helpers {
     /// The client for talking to the helpers on 127.0.0.1.
     pub fn http(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    /// How to reach the language model, if it is ready to answer.
+    pub fn llm_endpoint(&self) -> Option<LlmEndpoint> {
+        let status = self.llm.status();
+        let port = status
+            .port
+            .filter(|_| status.state == crate::supervisor::ServiceState::Ready)?;
+        Some(LlmEndpoint {
+            base_url: format!("http://127.0.0.1:{port}"),
+            api_key: self.llm_api_key.clone(),
+            context_size: llama::DEFAULT_CONTEXT_SIZE,
+        })
     }
 
     /// The archives kiwix-serve should be serving: every library that has
@@ -222,6 +249,7 @@ impl Helpers {
                         model,
                         port: free_port()?,
                         context_size: llama::DEFAULT_CONTEXT_SIZE,
+                        api_key: self.llm_api_key.clone(),
                         http: self.http.clone(),
                     }) as Arc<dyn Launcher>),
                 }
@@ -270,6 +298,14 @@ fn setting_key(item: SetupItemId) -> &'static str {
         SetupItemId::LlamaServer => keys::LLAMA_SERVER_PATH,
         SetupItemId::Model => keys::MODEL_PATH,
     }
+}
+
+/// 32 random bytes from the operating system, as hex.
+fn random_key() -> AppResult<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes)
+        .map_err(|e| AppError::msg(format!("the system could not provide random bytes: {e}")))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Ask the operating system for a port nobody is using on the loopback
@@ -417,6 +453,23 @@ mod tests {
         let llm = &helpers.statuses()[1];
         assert_eq!(llm.state, ServiceState::NotInstalled);
         assert!(llm.message.as_deref().unwrap().starts_with("No .gguf model"), "{llm:?}");
+    }
+
+    #[test]
+    fn keys_are_long_and_never_repeat() {
+        let (a, b) = (random_key().unwrap(), random_key().unwrap());
+        assert_eq!(a.len(), 64);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[tokio::test]
+    async fn the_model_has_no_endpoint_until_it_is_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let helpers = helpers(dir.path());
+        assert_eq!(helpers.llm_endpoint(), None);
+        helpers.sync().await.unwrap();
+        assert_eq!(helpers.llm_endpoint(), None, "not installed is not ready");
     }
 
     #[test]

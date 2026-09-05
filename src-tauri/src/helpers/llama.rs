@@ -1,7 +1,12 @@
 //! Launching llama.cpp's `llama-server`.
 //!
-//! Checked against llama.cpp build 12359. `GET /health` answers 503 while
-//! the model is loading and 200 once requests can be served.
+//! Checked against llama.cpp build 12359:
+//! - `GET /health` answers 503 while the model is loading and 200 once
+//!   requests can be served. It needs no API key.
+//! - With `LLAMA_API_KEY` set, every other endpoint answers 401 without
+//!   that key. Without one, the server allows requests from any origin, so
+//!   any page open in a browser on this machine could use the model.
+//! - `--no-webui` turns off the built-in chat page, which Ember does not use.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -19,6 +24,8 @@ pub struct LlamaLauncher {
     pub model: PathBuf,
     pub port: u16,
     pub context_size: u32,
+    /// Required on every request except `/health`.
+    pub api_key: String,
     pub http: reqwest::Client,
 }
 
@@ -36,12 +43,19 @@ impl LlamaLauncher {
             self.context_size.to_string().into(),
             // Never reach out to download anything.
             "--offline".into(),
+            "--no-webui".into(),
+            // Ember asks one question at a time; one slot keeps its cache warm.
+            "--parallel".into(),
+            "1".into(),
             "--log-colors".into(),
             "off".into(),
         ];
         CommandSpec {
             program: self.binary.clone(),
             args,
+            // In the environment, not an argument: command lines are visible
+            // to every program on the machine.
+            env: vec![("LLAMA_API_KEY".to_owned(), self.api_key.clone())],
         }
     }
 }
@@ -88,6 +102,7 @@ mod tests {
             model: PathBuf::from("/data/models/gemma 3.gguf"),
             port: 43211,
             context_size: 8192,
+            api_key: "s3cret".to_owned(),
             http: reqwest::Client::new(),
         }
     }
@@ -112,10 +127,24 @@ mod tests {
                 "--ctx-size",
                 "8192",
                 "--offline",
+                "--no-webui",
+                "--parallel",
+                "1",
                 "--log-colors",
                 "off",
             ]
         );
+    }
+
+    #[test]
+    fn the_api_key_goes_in_the_environment_never_on_the_command_line() {
+        let command = launcher().command();
+        assert_eq!(
+            command.env,
+            [("LLAMA_API_KEY".to_owned(), "s3cret".to_owned())]
+        );
+        assert!(!command.display().contains("s3cret"));
+        assert!(!launcher().describe().contains("s3cret"));
     }
 
     #[test]

@@ -14,10 +14,14 @@ use super::{BoxFuture, LogBuffer, LogStream, Process};
 pub struct CommandSpec {
     pub program: PathBuf,
     pub args: Vec<OsString>,
+    /// Extra environment variables. Used for secrets, which must not be put
+    /// on the command line where other programs can read them.
+    pub env: Vec<(String, String)>,
 }
 
 impl CommandSpec {
-    /// The command line as one string, for the log.
+    /// The command line as one string, for the log. Environment variables
+    /// are left out: they may hold secrets.
     pub fn display(&self) -> String {
         let mut parts = vec![self.program.display().to_string()];
         parts.extend(self.args.iter().map(|arg| {
@@ -38,6 +42,7 @@ pub fn spawn(spec: &CommandSpec, logs: Arc<LogBuffer>) -> Result<Box<dyn Process
     let mut command = Command::new(&spec.program);
     command
         .args(&spec.args)
+        .envs(spec.env.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -142,11 +147,14 @@ mod tests {
         let spec = CommandSpec {
             program: PathBuf::from("/opt/bin/llama-server"),
             args: vec!["-m".into(), "/models/my model.gguf".into(), "--port".into(), "8080".into()],
+            env: vec![("LLAMA_API_KEY".to_owned(), "secret".to_owned())],
         };
+        let shown = spec.display();
         assert_eq!(
-            spec.display(),
+            shown,
             "/opt/bin/llama-server -m \"/models/my model.gguf\" --port 8080"
         );
+        assert!(!shown.contains("secret"), "secrets stay out of the log");
     }
 
     #[cfg(unix)]
@@ -155,7 +163,8 @@ mod tests {
         let logs = Arc::new(LogBuffer::new(100));
         let spec = CommandSpec {
             program: PathBuf::from("/bin/sh"),
-            args: vec!["-c".into(), "echo out; echo err 1>&2; exit 3".into()],
+            args: vec!["-c".into(), "echo out; echo $EMBER_TEST_VALUE 1>&2; exit 3".into()],
+            env: vec![("EMBER_TEST_VALUE".to_owned(), "err".to_owned())],
         };
         let mut process = spawn(&spec, logs.clone()).expect("sh runs");
         assert!(process.pid().is_some());
@@ -190,6 +199,7 @@ mod tests {
         let spec = CommandSpec {
             program: PathBuf::from("/bin/sh"),
             args: vec!["-c".into(), "sleep 600".into()],
+            env: Vec::new(),
         };
         let mut process = spawn(&spec, logs).expect("sh runs");
         process.kill().await;
@@ -202,6 +212,7 @@ mod tests {
         let spec = CommandSpec {
             program: PathBuf::from("/definitely/not/here/kiwix-serve"),
             args: vec![],
+            env: Vec::new(),
         };
         let error = spawn(&spec, logs).err().expect("spawn fails");
         assert!(error.contains("/definitely/not/here/kiwix-serve"), "{error}");

@@ -56,6 +56,7 @@ impl KiwixLauncher {
         CommandSpec {
             program: self.binary.clone(),
             args,
+            env: Vec::new(),
         }
     }
 }
