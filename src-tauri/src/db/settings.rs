@@ -20,6 +20,8 @@ pub mod keys {
     pub const DOWNLOAD_DIR: &str = "download_dir";
     /// "1" while articles are shown with the dark rendering.
     pub const VIEWER_DARK: &str = "viewer_dark";
+    /// Id of the conversation showing in the chat panel. Absent: a new chat.
+    pub const ACTIVE_CONVERSATION: &str = "active_conversation";
 }
 
 impl Db {

@@ -1,11 +1,13 @@
 //! The SQLite database: opening, schema migrations, and moving aside a
 //! database file that does not belong to this version of Ember.
 
+mod chat;
 mod downloads;
 mod libraries;
 mod settings;
 mod viewer;
 
+pub use chat::{ChatMessage, ChatRole, ConversationSummary, MessageStatus};
 pub use downloads::{DownloadRow, DownloadState, NewDownload};
 pub use libraries::{LibraryMeta, LibraryRow, LibrarySource};
 pub use settings::keys;
@@ -97,6 +99,24 @@ const MIGRATIONS: &[&str] = &[
         title      TEXT NOT NULL,
         active     INTEGER NOT NULL DEFAULT 0
      ) STRICT;",
+    // 5: chat. An assistant message is created empty when its answer
+    // starts and filled in as it is written.
+    "CREATE TABLE conversations (
+        id         TEXT PRIMARY KEY NOT NULL,
+        title      TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+     ) STRICT;
+     CREATE TABLE messages (
+        id              INTEGER PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+        role            TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        content         TEXT NOT NULL,
+        status          TEXT NOT NULL CHECK (status IN ('complete', 'streaming', 'stopped', 'error')),
+        error           TEXT,
+        created_at      TEXT NOT NULL
+     ) STRICT;
+     CREATE INDEX messages_by_conversation ON messages (conversation_id, id);",
 ];
 
 pub struct Db {
@@ -137,6 +157,8 @@ impl Db {
     #[cfg(test)]
     pub fn open_in_memory() -> Db {
         let mut conn = Connection::open_in_memory().expect("in-memory database opens");
+        conn.pragma_update(None, "foreign_keys", true)
+            .expect("foreign keys can be enabled");
         migrate(&mut conn).expect("migrations apply");
         Db {
             conn: Mutex::new(conn),
@@ -218,6 +240,17 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 mod tests {
     use super::*;
 
+    const ALL_TABLES: [&str; 8] = [
+        "bookmarks",
+        "conversations",
+        "downloads",
+        "history",
+        "libraries",
+        "messages",
+        "settings",
+        "tabs",
+    ];
+
     fn table_names(conn: &Connection) -> Vec<String> {
         let mut stmt = conn
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -241,7 +274,7 @@ mod tests {
                 let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
                 assert_eq!(id, APPLICATION_ID);
                 assert_eq!(version, MIGRATIONS.len() as i64);
-                assert_eq!(table_names(conn), ["bookmarks", "downloads", "history", "libraries", "settings", "tabs"]);
+                assert_eq!(table_names(conn), ALL_TABLES);
                 Ok(())
             })
             .unwrap();
@@ -300,7 +333,7 @@ mod tests {
         opened
             .db
             .with(|conn| {
-                assert_eq!(table_names(conn), ["bookmarks", "downloads", "history", "libraries", "settings", "tabs"]);
+                assert_eq!(table_names(conn), ALL_TABLES);
                 let rows: i64 = conn.query_row("SELECT count(*) FROM libraries", [], |r| r.get(0))?;
                 assert_eq!(rows, 0);
                 Ok(())
