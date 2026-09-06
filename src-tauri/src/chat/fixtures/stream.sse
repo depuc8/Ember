@@ -1,0 +1,32 @@
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Water"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" is"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" made"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" of"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" two"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" hydrogen"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" atoms"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" and"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" one"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" oxygen"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" atom"}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"."}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":"stop","index":0,"delta":{}}],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk"}
+
+data: {"choices":[],"created":1794726900,"id":"chatcmpl-Uza37s7AIXzViHyhBDodRUZ0aNYSfQ9D","model":"gemma-3-1b-it-Q4_K_M.gguf","system_fingerprint":"b12359-b1b770d90","object":"chat.completion.chunk","usage":{"completion_tokens":13,"prompt_tokens":22,"total_tokens":35,"prompt_tokens_details":{"cached_tokens":0}},"timings":{"cache_n":0,"prompt_n":22,"prompt_ms":227.563,"prompt_per_token_ms":10.343772727272727,"prompt_per_second":96.67652474259876,"predicted_n":13,"predicted_ms":296.513,"predicted_per_token_ms":24.709416666666666,"predicted_per_second":40.47040096049752}}
+
+data: [DONE]
+
