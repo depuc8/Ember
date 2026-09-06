@@ -1,4 +1,5 @@
 mod catalog;
+mod chat;
 mod commands;
 mod db;
 mod downloads;
@@ -18,7 +19,8 @@ use tauri::{App, Emitter, Manager, RunEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use catalog::Catalog;
-use db::Db;
+use chat::{Chat, ChatDelta, ChatParams};
+use db::{ChatMessage, Db};
 use downloads::engine::RetryPolicy;
 use downloads::{DownloadInfo, Downloads};
 use error::{AppError, AppResult};
@@ -36,6 +38,10 @@ const LIBRARIES_CHANGED_EVENT: &str = "libraries:changed";
 const DOWNLOADS_CHANGED_EVENT: &str = "downloads:changed";
 /// Event carrying a `DownloadInfo` with live numbers while a transfer runs.
 const DOWNLOAD_PROGRESS_EVENT: &str = "download:progress";
+/// Event carrying a `ChatDelta`: the next piece of the answer being written.
+const CHAT_DELTA_EVENT: &str = "chat:delta";
+/// Event carrying the final `ChatMessage` when an answer ends, however it ends.
+const CHAT_FINISHED_EVENT: &str = "chat:finished";
 
 /// How long to wait for the UI to announce itself before showing the window regardless.
 const SHOW_WINDOW_FALLBACK: std::time::Duration = std::time::Duration::from_secs(4);
@@ -61,6 +67,7 @@ struct Backend {
     catalog: Arc<Catalog>,
     downloads: Downloads,
     viewer: Arc<ViewerProxy>,
+    chat: Chat,
 }
 
 pub fn run() {
@@ -104,6 +111,13 @@ pub fn run() {
             commands::viewer::saved_tabs,
             commands::viewer::save_tabs,
             commands::viewer::open_external,
+            commands::chat::chat_state,
+            commands::chat::list_conversations,
+            commands::chat::open_conversation,
+            commands::chat::start_new_chat,
+            commands::chat::send_chat_message,
+            commands::chat::stop_chat,
+            commands::chat::delete_conversation,
         ])
         .setup(|app| {
             match init(app) {
@@ -111,6 +125,7 @@ pub fn run() {
                     let helpers = backend.helpers.clone();
                     app.manage(backend.db);
                     app.manage(backend.viewer);
+                    app.manage(backend.chat);
                     app.manage(backend.helpers);
                     app.manage(backend.libraries);
                     app.manage(backend.catalog);
@@ -141,6 +156,10 @@ pub fn run() {
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {
+            // An answer being written is stopped; its text so far is kept.
+            if let Some(chat) = app.try_state::<Chat>() {
+                tauri::async_runtime::block_on(chat.stop_current());
+            }
             // Partial downloads are kept and show up as paused next time.
             if let Some(downloads) = app.try_state::<Downloads>() {
                 tauri::async_runtime::block_on(downloads.shutdown());
@@ -222,6 +241,21 @@ fn init(app: &App) -> AppResult<Backend> {
         Arc::new(ViewerProxy::start(upstream, dark)?)
     };
 
+    let model = helpers.clone();
+    let (delta_handle, finished_handle) = (app.handle().clone(), app.handle().clone());
+    let chat = Chat::new(
+        db.clone(),
+        Arc::new(move || model.llm_endpoint()),
+        runtime.clone(),
+        ChatParams::default(),
+        move |delta: &ChatDelta| {
+            let _ = delta_handle.emit(CHAT_DELTA_EVENT, delta);
+        },
+        move |message: &ChatMessage| {
+            let _ = finished_handle.emit(CHAT_FINISHED_EVENT, message);
+        },
+    )?;
+
     let catalog = Arc::new(Catalog::new()?);
     let (progress_handle, change_handle) = (app.handle().clone(), app.handle().clone());
     let downloads = Downloads::new(
@@ -245,6 +279,7 @@ fn init(app: &App) -> AppResult<Backend> {
         catalog,
         downloads,
         viewer,
+        chat,
     })
 }
 

@@ -2,6 +2,7 @@
 //! here in Rust, limited to the files and folders Ember owns, so the webview
 //! itself is granted no file-system or shell access.
 
+pub mod chat;
 pub mod helpers;
 pub mod library;
 pub mod viewer;
