@@ -7,9 +7,9 @@ use crate::db::{ChatMessage, ChatRole, MessageStatus};
 
 /// What the model is told about itself when it is not answering from
 /// library sources.
-pub const SYSTEM_PROMPT: &str = "You are Ember, an assistant that runs entirely on the user's \
-computer with no internet access. Answer clearly and concisely. If you are not sure of something, \
-say so instead of guessing. Use Markdown when it makes the answer easier to read.";
+pub const SYSTEM_PROMPT: &str = "You are Ember, a helpful and knowledgeable assistant. Answer the \
+user's question directly and concisely. If you do not know something, say so instead of guessing. \
+Use Markdown when it makes the answer easier to read.";
 
 /// A rough upper bound on characters per token, used to keep the prompt
 /// inside the context window without tokenising. Erring low means sending
