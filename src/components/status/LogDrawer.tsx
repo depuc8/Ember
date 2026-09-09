@@ -5,6 +5,7 @@ import { errorMessage, ipc, type LogLine, type ServiceId } from "../../lib/ipc";
 import { SERVICE_IDS, SERVICE_LABELS, useServicesStore } from "../../store/services";
 import { useSetupStore } from "../../store/setup";
 import { useUiStore } from "../../store/ui";
+import { nextPinned } from "../../lib/pinned";
 import { Button } from "../ui/Button";
 import { StateIcon } from "./ServiceBadge";
 
@@ -69,6 +70,7 @@ export function LogDrawer({ service }: { service: ServiceId }) {
   // Follow the log while the view is at the bottom; stay put if the user scrolled up.
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const lastTop = useRef(0);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
@@ -167,9 +169,12 @@ export function LogDrawer({ service }: { service: ServiceId }) {
         ref={scroller}
         onScroll={(e) => {
           const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+          pinned.current = nextPinned(pinned.current, el, lastTop.current, 24);
+          lastTop.current = el.scrollTop;
         }}
-        className="selectable min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-[1.55]"
+        // No scroll anchoring: dropping old lines from the top would move
+        // the view and unpin it from the newest line.
+        className="selectable min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-[1.55] [overflow-anchor:none]"
       >
         {lines.length === 0 ? (
           <p className="font-sans text-zinc-600">Nothing has been logged yet.</p>
