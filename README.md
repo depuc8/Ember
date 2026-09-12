@@ -66,6 +66,16 @@ Archived pages never load anything from the internet, and a link that leads
 there is only handed to your system browser after you confirm it. PDFs open
 in a bundled pdf.js viewer.
 
+### Chat
+
+Questions are answered by the local model through `llama-server`, streamed
+as they are written. Each run of Ember makes up a new API key for
+`llama-server` and passes it through the environment, so no other program
+or web page on the machine can use the model. Conversations are kept in the
+app's database; earlier ones can be reopened from the chat panel. Stopping
+an answer, or switching conversation while one is being written, keeps the
+text written so far.
+
 Other useful commands:
 
 | Command             | What it does                               |
