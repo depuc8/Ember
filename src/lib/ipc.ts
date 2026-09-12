@@ -177,6 +177,58 @@ export interface SavedTab {
   active: boolean;
 }
 
+export type ChatRole = "user" | "assistant";
+
+/** `streaming` while the answer is being written; `stopped` if the user cut it short. */
+export type MessageStatus = "complete" | "streaming" | "stopped" | "error";
+
+export interface ChatMessage {
+  id: number;
+  conversation_id: string;
+  role: ChatRole;
+  content: string;
+  status: MessageStatus;
+  /** Why the answer failed, when `status` is `error`. */
+  error: string | null;
+  created_at: string;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface Conversation {
+  summary: ConversationSummary;
+  messages: ChatMessage[];
+}
+
+/** What comes back when a question has been accepted. */
+export interface ChatStarted {
+  conversation: ConversationSummary;
+  question: ChatMessage;
+  /** Empty for now; its text arrives as `chat:delta` events. */
+  answer: ChatMessage;
+}
+
+/** The next piece of an answer being written. */
+export interface ChatDelta {
+  conversation_id: string;
+  message_id: number;
+  text: string;
+}
+
+export interface ChatState {
+  conversations: ConversationSummary[];
+  /** The conversation that was open last time, if it still exists. */
+  current: Conversation | null;
+  /** The conversation an answer is being written in right now, if any. */
+  answering: string | null;
+}
+
 /** False when the UI is opened in a plain browser, where there is no backend. */
 export const hasBackend = isTauri;
 
@@ -243,6 +295,22 @@ export const ipc = {
   saveTabs: (tabs: SavedTab[]) => invoke<void>("save_tabs", { tabs }),
   /** Hand a web or mail address to the system browser. */
   openExternal: (url: string) => invoke<void>("open_external", { url }),
+
+  chatState: () => invoke<ChatState>("chat_state"),
+  listConversations: () => invoke<ConversationSummary[]>("list_conversations"),
+  openConversation: (id: string) => invoke<Conversation>("open_conversation", { id }),
+  startNewChat: () => invoke<void>("start_new_chat"),
+  /** Ask in a conversation, or in a new one when `conversationId` is null. */
+  sendChatMessage: (conversationId: string | null, text: string) =>
+    invoke<ChatStarted>("send_chat_message", { conversationId, text }),
+  stopChat: (conversationId: string) => invoke<void>("stop_chat", { conversationId }),
+  deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
+
+  onChatDelta: (handler: (delta: ChatDelta) => void): Promise<UnlistenFn> =>
+    listen<ChatDelta>("chat:delta", (event) => handler(event.payload)),
+  /** The final state of an answer, however it ended. */
+  onChatFinished: (handler: (message: ChatMessage) => void): Promise<UnlistenFn> =>
+    listen<ChatMessage>("chat:finished", (event) => handler(event.payload)),
 
   onServiceStatus: (handler: (status: ServiceStatus) => void): Promise<UnlistenFn> =>
     listen<ServiceStatus>("service:status", (event) => handler(event.payload)),

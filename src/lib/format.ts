@@ -50,3 +50,21 @@ export function languageList(codes: string[], max = 2): string {
   const rest = codes.length - names.length;
   return rest > 0 ? `${names.join(", ")} +${rest}` : names.join(", ");
 }
+
+/** `14:05` in local time, from an RFC 3339 timestamp. */
+export function formatClock(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/** `Today 14:05`, `Yesterday 09:12` or `12 Nov 2026`, in local time. */
+export function formatWhen(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000);
+  if (days === 0) return `Today ${formatClock(iso)}`;
+  if (days === 1) return `Yesterday ${formatClock(iso)}`;
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
