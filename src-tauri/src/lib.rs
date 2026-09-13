@@ -8,6 +8,7 @@ mod helpers;
 mod libraries;
 mod opds;
 mod paths;
+mod retrieval;
 mod supervisor;
 mod timeutil;
 mod viewer;

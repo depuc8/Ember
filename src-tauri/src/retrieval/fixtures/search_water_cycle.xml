@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+     xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/"
+     xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Search: water cycle</title>
+    <link>/search?pattern=water%20cycle&amp;books.name=vikidia_en_all_nopic_2026-09a&amp;format=xml&amp;start=0&amp;pageLength=5</link>
+    <description>Search result for water cycle</description>
+    <opensearch:totalResults>20</opensearch:totalResults>
+    <opensearch:startIndex>0</opensearch:startIndex>
+    <opensearch:itemsPerPage>5</opensearch:itemsPerPage>
+    <atom:link rel="search" type="application/opensearchdescription+xml" href="/search/searchdescription.xml"/>
+    <opensearch:Query role="request"
+      searchTerms="water cycle"
+      startIndex="0"
+      count="5"
+    />
+    <item>
+      <title>Hydrology</title>
+      <link>/content/vikidia_en_all_nopic_2026-09a/Hydrology</link>
+        <description>Hydrology A river Hydrology is a study of the flow of watercourses : rivers, but also other parts of the <b>water</b> cycle such as precipitation (rain and snow), evaporation and groundwater (including springs, wells, and the aquifer). This article needs to be completed. Please improve it! Geography portal — All articles on Geography. Category: <b>Water</b> Hidden categories: Stubs Portal:Geography/Linked pages...</description>
+        <book>
+          <title>Vikidia</title>
+        </book>
+        <wordCount>59</wordCount>
+    </item>
+    <item>
+      <title>Water</title>
+      <link>/content/vikidia_en_all_nopic_2026-09a/Water</link>
+        <description>...<b>water</b>. There are different types of <b>water</b> depending on the minerals it contains; what is called "drinking <b>water</b>" is <b>water</b> that contains nutrients or minerals such as calcium and is not contaminated by microorganisms or toxic minerals. The chemical formula for a <b>water</b> molecule is H2O. Forms of <b>water</b> The three physical states of <b>water</b> are: The solid state: this is a physical state of <b>water</b> (such as snow, ice cubes, frost, glaze ice, and hoarfrost). This transformation occurs when the <b>water</b>......</description>
+        <book>
+          <title>Vikidia</title>
+        </book>
+        <wordCount>2,229</wordCount>
+    </item>
+    <item>
+      <title>The Rhine Gold</title>
+      <link>/content/vikidia_en_all_nopic_2026-09a/The_Rhine_Gold</link>
+        <description>...the Gods into Valhalla Other websites Richard Wagner – Das Rheingold. Gallery of historic postcards with motifs from Wagner's operas. Vocal score of Das Rheingold Complete libretto of the opera, in German Complete libretto of The Ring Cycle in English and German Das Rheingold on DVD Das Rheingold OGG Recording 1950 - Furtwängler, Orchestra del Teatro alla Scala di Milano Template:Portal opera Categories: Operas by Richard Wagner German language operas Romantic operas 1869 operas 1876 operas...</description>
+        <book>
+          <title>Vikidia</title>
+        </book>
+        <wordCount>1,045</wordCount>
+    </item>
+    <item>
+      <title>Evaporation</title>
+      <link>/content/vikidia_en_all_nopic_2026-09a/Evaporation</link>
+        <description>...a <b>water</b> left in a bowl will slowly disappear. The <b>water</b> evaporates into <b>water</b> vapor, the gas phase of <b>water</b>. The <b>water</b> vapor mixes with the air. Evaporation is a type of phase change in which matter changes from a liquid to a gas. Some liquids evaporate more quickly than others. Liquid with high boiling points (those that boil at very high temperatures) tend to evaporate more slowly than those with lower boiling temperatures.[1] <b>Water</b> boils at around 100 degrees Celsius.(Boiling Point Of <b>Water</b>)......</description>
+        <book>
+          <title>Vikidia</title>
+        </book>
+        <wordCount>342</wordCount>
+    </item>
+    <item>
+      <title>Nile</title>
+      <link>/content/vikidia_en_all_nopic_2026-09a/Nile</link>
+        <description>...Nile. <b>Water</b> was vital to both people and livestock. The Nile was also a convenient and efficient means of transportation for people and goods. Hapy was the god of the annual floods, and both he and the Pharaoh were thought to control the flooding. The ancient Egyptian calendar was based on the 3 cycles of the Nile. These seasons, each consisting of four months of thirty days each, were called Akhet, Peret, and Shemu. Akhet, which means inundation, was the time of the year when the Nile flooded......</description>
+        <book>
+          <title>Vikidia</title>
+        </book>
+        <wordCount>763</wordCount>
+    </item>
+  </channel>
+</rss>

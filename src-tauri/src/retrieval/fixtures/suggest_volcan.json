@@ -1,0 +1,20 @@
+[
+  {
+    "value" : "Volcano",
+    "label" : "&lt;b&gt;Volcano&lt;/b&gt;",
+    "kind" : "path"
+      , "path" : "Volcano"
+  },
+  {
+    "value" : "List of active volcanos",
+    "label" : "List of active &lt;b&gt;volcanos&lt;/b&gt;",
+    "kind" : "path"
+      , "path" : "List_of_active_volcanos"
+  },
+  {
+    "value" : "volcan ",
+    "label" : "containing &apos;volcan&apos;...",
+    "kind" : "pattern"
+    
+  }
+]
