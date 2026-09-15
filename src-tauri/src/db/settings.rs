@@ -22,6 +22,8 @@ pub mod keys {
     pub const VIEWER_DARK: &str = "viewer_dark";
     /// Id of the conversation showing in the chat panel. Absent: a new chat.
     pub const ACTIVE_CONVERSATION: &str = "active_conversation";
+    /// Which libraries answers draw on: "active", "all" or "off". Absent: "active".
+    pub const CHAT_SOURCES: &str = "chat_sources";
 }
 
 impl Db {

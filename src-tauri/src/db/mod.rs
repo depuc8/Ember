@@ -7,7 +7,7 @@ mod libraries;
 mod settings;
 mod viewer;
 
-pub use chat::{ChatMessage, ChatRole, ConversationSummary, MessageStatus};
+pub use chat::{ChatMessage, ChatRole, ConversationSummary, Grounding, MessageSource, MessageStatus};
 pub use downloads::{DownloadRow, DownloadState, NewDownload};
 pub use libraries::{LibraryMeta, LibraryRow, LibrarySource};
 pub use settings::keys;
@@ -117,6 +117,20 @@ const MIGRATIONS: &[&str] = &[
         created_at      TEXT NOT NULL
      ) STRICT;
      CREATE INDEX messages_by_conversation ON messages (conversation_id, id);",
+    // 6: citations. How each answer was grounded, and the numbered sources
+    // it was given, so its source cards come back with the conversation.
+    "ALTER TABLE messages ADD COLUMN grounding TEXT
+        CHECK (grounding IN ('sources', 'none_found', 'unavailable', 'off'));
+     CREATE TABLE message_sources (
+        message_id    INTEGER NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
+        number        INTEGER NOT NULL,
+        library_id    TEXT NOT NULL,
+        library_title TEXT NOT NULL,
+        path          TEXT NOT NULL,
+        title         TEXT NOT NULL,
+        excerpt       TEXT NOT NULL,
+        PRIMARY KEY (message_id, number)
+     ) STRICT;",
 ];
 
 pub struct Db {
@@ -240,12 +254,13 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 mod tests {
     use super::*;
 
-    const ALL_TABLES: [&str; 8] = [
+    const ALL_TABLES: [&str; 9] = [
         "bookmarks",
         "conversations",
         "downloads",
         "history",
         "libraries",
+        "message_sources",
         "messages",
         "settings",
         "tabs",
