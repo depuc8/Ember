@@ -8,6 +8,7 @@ use tauri::State;
 use crate::chat::{Chat, ChatStarted, Conversation};
 use crate::db::{keys, ConversationSummary, Db};
 use crate::error::AppResult;
+use crate::retrieval::SourceScope;
 
 /// What the chat panel shows when it opens.
 #[derive(Debug, Serialize)]
@@ -18,6 +19,17 @@ pub struct ChatState {
     pub current: Option<Conversation>,
     /// The conversation an answer is being written in right now, if any.
     pub answering: Option<String>,
+    /// Which libraries answers draw on.
+    pub scope: SourceScope,
+}
+
+/// The sources setting, `Active` until changed.
+fn stored_scope(db: &Db) -> AppResult<SourceScope> {
+    Ok(db
+        .get_setting(keys::CHAT_SOURCES)?
+        .as_deref()
+        .and_then(SourceScope::parse)
+        .unwrap_or(SourceScope::Active))
 }
 
 #[tauri::command]
@@ -31,6 +43,7 @@ pub fn chat_state(chat: State<'_, Chat>, db: State<'_, Arc<Db>>) -> AppResult<Ch
         conversations: chat.conversations()?,
         current,
         answering: chat.answering(),
+        scope: stored_scope(&db)?,
     })
 }
 
@@ -57,18 +70,26 @@ pub fn start_new_chat(db: State<'_, Arc<Db>>) -> AppResult<()> {
     db.delete_setting(keys::ACTIVE_CONVERSATION)
 }
 
-/// Ask a question, in `conversation_id` or in a new conversation. The
-/// answer arrives as `chat:delta` events and ends with `chat:finished`.
+/// Ask a question, in `conversation_id` or in a new conversation. Once its
+/// sources are known a `chat:sources` event says so; the answer then
+/// arrives as `chat:delta` events and ends with `chat:finished`.
 #[tauri::command]
 pub async fn send_chat_message(
     chat: State<'_, Chat>,
     db: State<'_, Arc<Db>>,
     conversation_id: Option<String>,
     text: String,
+    scope: SourceScope,
 ) -> AppResult<ChatStarted> {
-    let started = chat.send(conversation_id.as_deref(), &text).await?;
+    let started = chat.send(conversation_id.as_deref(), &text, scope).await?;
     db.set_setting(keys::ACTIVE_CONVERSATION, &started.conversation.id)?;
     Ok(started)
+}
+
+/// Remember which libraries answers draw on.
+#[tauri::command]
+pub fn set_chat_sources(db: State<'_, Arc<Db>>, scope: SourceScope) -> AppResult<()> {
+    db.set_setting(keys::CHAT_SOURCES, scope.as_str())
 }
 
 /// Stop the answer being written in a conversation. What was written is kept.

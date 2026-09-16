@@ -5,7 +5,14 @@
 //! conversation, first stops the one being written; its text so far is
 //! kept and marked as stopped. Stopping aborts the HTTP request, which
 //! makes llama-server stop generating at once (checked against build 12359).
+//!
+//! Unless library sources are switched off, an answer first looks for
+//! sources: a follow-up question is rewritten by the model into a
+//! standalone search query, the library is searched, and the numbered
+//! sources found are given to the model, which cites them as `[1]`, `[2]`.
+//! Stopping works during that search too.
 
+pub mod finder;
 pub mod prompt;
 pub mod sse;
 #[cfg(test)]
@@ -20,11 +27,17 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::db::{ChatMessage, ChatRole, ConversationSummary, Db, MessageStatus};
+use crate::db::{ChatMessage, ChatRole, ConversationSummary, Db, Grounding, MessageSource, MessageStatus};
 use crate::error::{AppError, AppResult};
 use crate::helpers::LlmEndpoint;
+use crate::retrieval::{Source, SourceScope};
+use crate::supervisor::BoxFuture;
 use prompt::WireMessage;
 use sse::{SseDecoder, StreamEvent};
+
+/// How long the model may take to rewrite a follow-up into a search query
+/// before the question is searched as typed.
+const REWRITE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How often the text written so far is saved while an answer streams, so a
 /// crash loses little.
@@ -77,6 +90,37 @@ pub struct Conversation {
 /// Tells the chat where the model is right now, if it is ready.
 pub type EndpointSource = Arc<dyn Fn() -> Option<LlmEndpoint> + Send + Sync>;
 
+/// Looks up library sources for a search query.
+pub trait SourceFinder: Send + Sync {
+    /// Sources for `query` from the libraries `scope` covers. An empty list
+    /// means nothing relevant was found; `Err` that the library could not
+    /// be searched. Never called with `SourceScope::Off`.
+    fn find<'a>(&'a self, scope: SourceScope, query: &'a str) -> BoxFuture<'a, Result<Vec<Source>, String>>;
+}
+
+/// How an answer is grounded, sent once its sources are known and before
+/// its text starts arriving.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatSources {
+    pub conversation_id: String,
+    pub message_id: i64,
+    pub grounding: Grounding,
+    pub sources: Vec<MessageSource>,
+}
+
+impl From<Source> for MessageSource {
+    fn from(source: Source) -> Self {
+        Self {
+            number: source.number,
+            library_id: source.library_id,
+            library_title: source.library_title,
+            path: source.path,
+            title: source.title,
+            excerpt: source.excerpt,
+        }
+    }
+}
+
 struct Active {
     generation: u64,
     conversation_id: String,
@@ -87,12 +131,15 @@ struct Active {
 struct Inner {
     db: Arc<Db>,
     endpoint: EndpointSource,
+    finder: Arc<dyn SourceFinder>,
     http: reqwest::Client,
     runtime: Handle,
     params: ChatParams,
     /// The answer being written, if any.
     active: Mutex<Option<Active>>,
     generation: AtomicU64,
+    /// Called once an answer's sources are known.
+    on_sources: Box<dyn Fn(&ChatSources) + Send + Sync>,
     /// Called with each piece of an answer as it arrives.
     on_delta: Box<dyn Fn(&ChatDelta) + Send + Sync>,
     /// Called with the final state of an answer when it ends, however it ends.
@@ -104,6 +151,14 @@ pub struct Chat {
     inner: Arc<Inner>,
 }
 
+/// What an answer needs, carried into the task that writes it.
+struct AnswerRequest {
+    endpoint: LlmEndpoint,
+    history: Vec<ChatMessage>,
+    question: String,
+    scope: SourceScope,
+}
+
 /// How an answer's stream ended.
 enum StreamEnd {
     Complete,
@@ -111,11 +166,14 @@ enum StreamEnd {
 }
 
 impl Chat {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         db: Arc<Db>,
         endpoint: EndpointSource,
+        finder: Arc<dyn SourceFinder>,
         runtime: Handle,
         params: ChatParams,
+        on_sources: impl Fn(&ChatSources) + Send + Sync + 'static,
         on_delta: impl Fn(&ChatDelta) + Send + Sync + 'static,
         on_finished: impl Fn(&ChatMessage) + Send + Sync + 'static,
     ) -> AppResult<Self> {
@@ -131,11 +189,13 @@ impl Chat {
             inner: Arc::new(Inner {
                 db,
                 endpoint,
+                finder,
                 http,
                 runtime,
                 params,
                 active: Mutex::new(None),
                 generation: AtomicU64::new(0),
+                on_sources: Box::new(on_sources),
                 on_delta: Box::new(on_delta),
                 on_finished: Box::new(on_finished),
             }),
@@ -169,9 +229,14 @@ impl Chat {
     }
 
     /// Ask `text` in a conversation, or in a new one if `conversation_id`
-    /// is `None`. Returns as soon as the question is stored; the answer
-    /// arrives through the callbacks.
-    pub async fn send(&self, conversation_id: Option<&str>, text: &str) -> AppResult<ChatStarted> {
+    /// is `None`, drawing on the libraries `scope` covers. Returns as soon
+    /// as the question is stored; the answer arrives through the callbacks.
+    pub async fn send(
+        &self,
+        conversation_id: Option<&str>,
+        text: &str,
+        scope: SourceScope,
+    ) -> AppResult<ChatStarted> {
         let question = text.trim();
         if question.is_empty() {
             return Err(AppError::msg("Type a question first."));
@@ -190,27 +255,25 @@ impl Chat {
             None => db.create_conversation(&new_id()?, &prompt::title_from(question))?,
         };
         let history = db.messages(&summary.id)?;
-        let messages = prompt::build_messages(
-            prompt::SYSTEM_PROMPT,
-            &history,
-            question,
-            prompt::prompt_budget(endpoint.context_size, self.inner.params.max_tokens),
-        );
-
         let asked = db.add_message(&summary.id, ChatRole::User, question, MessageStatus::Complete)?;
         let answer = db.add_message(&summary.id, ChatRole::Assistant, "", MessageStatus::Streaming)?;
 
         let generation = self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let cancel = CancellationToken::new();
         let this = self.clone();
-        let (token, placeholder) = (cancel.clone(), answer.clone());
+        let (token, placeholder, question) = (cancel.clone(), answer.clone(), question.to_owned());
         {
             // Spawned with the lock held, so the task cannot finish and try
             // to unregister itself before it has been registered.
             let mut active = self.active();
             let task = self.inner.runtime.spawn(async move {
-                this.write_answer(generation, &endpoint, messages, placeholder, &token)
-                    .await;
+                let request = AnswerRequest {
+                    endpoint,
+                    history,
+                    question,
+                    scope,
+                };
+                this.write_answer(generation, request, placeholder, &token).await;
             });
             *active = Some(Active {
                 generation,
@@ -257,19 +320,49 @@ impl Chat {
 
     // --- one answer ----------------------------------------------------------
 
-    /// Stream the answer into `answer`'s row, then record how it ended.
+    /// Find sources, stream the answer into `answer`'s row, then record how
+    /// it ended.
     async fn write_answer(
         &self,
         generation: u64,
-        endpoint: &LlmEndpoint,
-        messages: Vec<WireMessage>,
+        request: AnswerRequest,
         answer: ChatMessage,
         cancel: &CancellationToken,
     ) {
+        let AnswerRequest {
+            endpoint,
+            history,
+            question,
+            scope,
+        } = request;
         let mut text = String::new();
-        let end = self
-            .stream(endpoint, &messages, &answer, cancel, &mut text)
-            .await;
+
+        let end = match self.ground(&endpoint, &history, &question, scope, cancel).await {
+            None => Ok(StreamEnd::Cancelled),
+            Some((grounding, sources)) => {
+                if let Err(e) = self.inner.db.set_grounding(answer.id, grounding, &sources) {
+                    eprintln!("ember: could not save an answer's sources: {e}");
+                }
+                (self.inner.on_sources)(&ChatSources {
+                    conversation_id: answer.conversation_id.clone(),
+                    message_id: answer.id,
+                    grounding,
+                    sources: sources.clone(),
+                });
+                let system = if sources.is_empty() {
+                    prompt::SYSTEM_PROMPT.to_owned()
+                } else {
+                    prompt::grounded_system(&sources)
+                };
+                let messages = prompt::build_messages(
+                    &system,
+                    &history,
+                    &question,
+                    prompt::prompt_budget(endpoint.context_size, self.inner.params.max_tokens),
+                );
+                self.stream(&endpoint, &messages, &answer, cancel, &mut text).await
+            }
+        };
         let (status, error) = match end {
             Ok(StreamEnd::Complete) => (MessageStatus::Complete, None),
             Ok(StreamEnd::Cancelled) => (MessageStatus::Stopped, None),
@@ -288,12 +381,82 @@ impl Chat {
                 *active = None;
             }
         }
-        (self.inner.on_finished)(&ChatMessage {
-            content: text,
-            status,
-            error,
-            ..answer
+        let finished = self
+            .inner
+            .db
+            .message_by_id(answer.id)
+            .ok()
+            .flatten()
+            .unwrap_or(ChatMessage {
+                content: text,
+                status,
+                error,
+                ..answer
+            });
+        (self.inner.on_finished)(&finished);
+    }
+
+    /// Decide what the answer draws on. `None` if stopped meanwhile.
+    async fn ground(
+        &self,
+        endpoint: &LlmEndpoint,
+        history: &[ChatMessage],
+        question: &str,
+        scope: SourceScope,
+        cancel: &CancellationToken,
+    ) -> Option<(Grounding, Vec<MessageSource>)> {
+        if scope == SourceScope::Off {
+            return Some((Grounding::Off, Vec::new()));
+        }
+        let query = if prompt::has_earlier_turns(history) {
+            tokio::select! {
+                _ = cancel.cancelled() => return None,
+                query = self.rewrite_query(endpoint, history, question) => query,
+            }
+        } else {
+            question.to_owned()
+        };
+        let found = tokio::select! {
+            _ = cancel.cancelled() => return None,
+            found = self.inner.finder.find(scope, &query) => found,
+        };
+        Some(match found {
+            Ok(sources) if !sources.is_empty() => {
+                (Grounding::Sources, sources.into_iter().map(MessageSource::from).collect())
+            }
+            Ok(_) => (Grounding::NoneFound, Vec::new()),
+            Err(error) => {
+                eprintln!("ember: the library could not be searched: {error}");
+                (Grounding::Unavailable, Vec::new())
+            }
+        })
+    }
+
+    /// Ask the model to turn a follow-up into a standalone search query.
+    /// Falls back to the question as typed if that does not work out.
+    async fn rewrite_query(&self, endpoint: &LlmEndpoint, history: &[ChatMessage], question: &str) -> String {
+        let body = serde_json::json!({
+            "messages": prompt::rewrite_messages(history, question),
+            "stream": false,
+            "temperature": 0,
+            "max_tokens": 32,
         });
+        let request = self
+            .inner
+            .http
+            .post(format!("{}/v1/chat/completions", endpoint.base_url))
+            .bearer_auth(&endpoint.api_key)
+            .json(&body)
+            .send();
+        let reply = async {
+            let response = request.await.ok()?.error_for_status().ok()?;
+            let value: serde_json::Value = response.json().await.ok()?;
+            value["choices"][0]["message"]["content"].as_str().map(str::to_owned)
+        };
+        match tokio::time::timeout(REWRITE_TIMEOUT, reply).await {
+            Ok(Some(reply)) => prompt::clean_rewrite(&reply, question),
+            _ => question.to_owned(),
+        }
     }
 
     /// Send the request and collect the streamed text into `text`.
@@ -400,12 +563,56 @@ mod tests {
     use super::testserver::{Reply, TestModel};
     use super::*;
 
+    /// What the fake finder does when asked.
+    #[derive(Clone)]
+    enum Finding {
+        Found(Vec<Source>),
+        Fails(String),
+        /// Never answers, like a slow search.
+        Hangs,
+    }
+
+    struct FakeFinder {
+        finding: Mutex<Finding>,
+        /// Every (scope, query) it was asked about.
+        asked: Mutex<Vec<(SourceScope, String)>>,
+    }
+
+    impl SourceFinder for FakeFinder {
+        fn find<'a>(&'a self, scope: SourceScope, query: &'a str) -> BoxFuture<'a, Result<Vec<Source>, String>> {
+            self.asked.lock().unwrap().push((scope, query.to_owned()));
+            let finding = self.finding.lock().unwrap().clone();
+            Box::pin(async move {
+                match finding {
+                    Finding::Found(sources) => Ok(sources),
+                    Finding::Fails(error) => Err(error),
+                    Finding::Hangs => std::future::pending().await,
+                }
+            })
+        }
+    }
+
+    fn found(title: &str, excerpt: &str) -> Source {
+        Source {
+            number: 1,
+            library_id: "lib-v".to_owned(),
+            library_title: "Vikidia".to_owned(),
+            path: title.to_owned(),
+            title: title.to_owned(),
+            excerpt: excerpt.to_owned(),
+        }
+    }
+
     struct Fixture {
         model: TestModel,
         db: Arc<Db>,
         chat: Chat,
+        finder: Arc<FakeFinder>,
+        sources: Arc<Mutex<Vec<ChatSources>>>,
         deltas: Arc<Mutex<Vec<ChatDelta>>>,
         finished: Arc<Mutex<Vec<ChatMessage>>>,
+        /// The order events arrived in: "sources", "delta" or "finished".
+        events: Arc<Mutex<Vec<&'static str>>>,
         /// Flip to false to make the model "not running".
         ready: Arc<std::sync::atomic::AtomicBool>,
     }
@@ -426,22 +633,43 @@ mod tests {
                     context_size: 8192,
                 })
             });
-            let (delta_sink, finished_sink) = (deltas.clone(), finished.clone());
+            let finder = Arc::new(FakeFinder {
+                finding: Mutex::new(Finding::Found(Vec::new())),
+                asked: Mutex::new(Vec::new()),
+            });
+            let sources = Arc::new(Mutex::new(Vec::new()));
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let (sources_sink, delta_sink, finished_sink) = (sources.clone(), deltas.clone(), finished.clone());
+            let (e1, e2, e3) = (events.clone(), events.clone(), events.clone());
             let chat = Chat::new(
                 db.clone(),
                 endpoint,
+                finder.clone(),
                 Handle::current(),
                 ChatParams::default(),
-                move |delta: &ChatDelta| delta_sink.lock().unwrap().push(delta.clone()),
-                move |message: &ChatMessage| finished_sink.lock().unwrap().push(message.clone()),
+                move |found: &ChatSources| {
+                    e1.lock().unwrap().push("sources");
+                    sources_sink.lock().unwrap().push(found.clone());
+                },
+                move |delta: &ChatDelta| {
+                    e2.lock().unwrap().push("delta");
+                    delta_sink.lock().unwrap().push(delta.clone());
+                },
+                move |message: &ChatMessage| {
+                    e3.lock().unwrap().push("finished");
+                    finished_sink.lock().unwrap().push(message.clone());
+                },
             )
             .unwrap();
             Self {
                 model,
                 db,
                 chat,
+                finder,
+                sources,
                 deltas,
                 finished,
+                events,
                 ready,
             }
         }
@@ -477,7 +705,7 @@ mod tests {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Water", " is", " H2O", "."]));
 
-        let started = f.chat.send(None, "  What is water?  ").await.unwrap();
+        let started = f.chat.send(None, "  What is water?  ", SourceScope::Off).await.unwrap();
         assert_eq!(started.conversation.title, "What is water?");
         assert_eq!(started.question.content, "What is water?");
         assert_eq!(started.question.role, ChatRole::User);
@@ -513,7 +741,7 @@ mod tests {
     async fn the_request_carries_the_key_the_instructions_and_the_question() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["ok"]));
-        f.chat.send(None, "What is water?").await.unwrap();
+        f.chat.send(None, "What is water?", SourceScope::Off).await.unwrap();
         f.ended(1).await;
 
         let request = f.model.requests().remove(0);
@@ -532,13 +760,13 @@ mod tests {
     async fn a_follow_up_sends_the_earlier_turns_as_memory() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["H2O."]));
-        let first = f.chat.send(None, "What is water?").await.unwrap();
+        let first = f.chat.send(None, "What is water?", SourceScope::Off).await.unwrap();
         f.ended(1).await;
 
         f.model.reply(Reply::words(&["Frozen water."]));
         let second = f
             .chat
-            .send(Some(&first.conversation.id), "And ice?")
+            .send(Some(&first.conversation.id), "And ice?", SourceScope::Off)
             .await
             .unwrap();
         f.ended(2).await;
@@ -566,7 +794,7 @@ mod tests {
     async fn stopping_ends_the_answer_at_once_and_keeps_what_was_written() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Water", " is"]).then_hang());
-        let started = f.chat.send(None, "What is water?").await.unwrap();
+        let started = f.chat.send(None, "What is water?", SourceScope::Off).await.unwrap();
         f.until("two pieces have arrived", || f.streamed_text() == "Water is").await;
         assert_eq!(f.chat.answering().as_deref(), Some(started.conversation.id.as_str()));
 
@@ -595,7 +823,7 @@ mod tests {
     async fn stopping_one_conversation_does_not_stop_another() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Still"]).then_hang());
-        let started = f.chat.send(None, "Question").await.unwrap();
+        let started = f.chat.send(None, "Question", SourceScope::Off).await.unwrap();
         f.until("a piece has arrived", || f.streamed_text() == "Still").await;
 
         f.chat.stop("a-different-conversation").await;
@@ -608,11 +836,11 @@ mod tests {
     async fn asking_again_stops_the_answer_in_progress_and_keeps_its_text() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["First", " answer"]).then_hang());
-        let first = f.chat.send(None, "First question").await.unwrap();
+        let first = f.chat.send(None, "First question", SourceScope::Off).await.unwrap();
         f.until("the first answer is under way", || f.streamed_text() == "First answer").await;
 
         f.model.reply(Reply::words(&["Second."]));
-        let second = f.chat.send(None, "Second question").await.unwrap();
+        let second = f.chat.send(None, "Second question", SourceScope::Off).await.unwrap();
         assert_ne!(second.conversation.id, first.conversation.id);
 
         let stopped = f.ended(1).await;
@@ -629,12 +857,12 @@ mod tests {
     async fn a_stopped_answer_is_remembered_in_the_next_question() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Water is"]).then_hang());
-        let started = f.chat.send(None, "What is water?").await.unwrap();
+        let started = f.chat.send(None, "What is water?", SourceScope::Off).await.unwrap();
         f.until("a piece has arrived", || f.streamed_text() == "Water is").await;
         f.chat.stop(&started.conversation.id).await;
 
         f.model.reply(Reply::words(&["Sure."]));
-        f.chat.send(Some(&started.conversation.id), "Go on").await.unwrap();
+        f.chat.send(Some(&started.conversation.id), "Go on", SourceScope::Off).await.unwrap();
         f.ended(2).await;
         let sent = &f.model.requests()[1].body["messages"];
         assert_eq!(sent[2]["role"], "assistant");
@@ -649,7 +877,7 @@ mod tests {
             400,
             r#"{"error":{"code":400,"message":"the request exceeds the available context size","type":"exceed_context_size_error"}}"#,
         ));
-        let started = f.chat.send(None, "A question").await.unwrap();
+        let started = f.chat.send(None, "A question", SourceScope::Off).await.unwrap();
         let answer = f.ended(1).await;
 
         assert_eq!(answer.status, MessageStatus::Error);
@@ -667,7 +895,7 @@ mod tests {
     async fn a_connection_that_drops_mid_answer_is_an_error_that_keeps_the_text() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Half", " an"]).then_drop());
-        f.chat.send(None, "A question").await.unwrap();
+        f.chat.send(None, "A question", SourceScope::Off).await.unwrap();
         let answer = f.ended(1).await;
 
         assert_eq!(answer.status, MessageStatus::Error);
@@ -679,12 +907,12 @@ mod tests {
     async fn a_failed_question_is_left_out_of_later_memory() {
         let f = Fixture::new().await;
         f.model.reply(Reply::error(500, "boom"));
-        let started = f.chat.send(None, "Failed question").await.unwrap();
+        let started = f.chat.send(None, "Failed question", SourceScope::Off).await.unwrap();
         let failed = f.ended(1).await;
         assert_eq!(failed.error.as_deref(), Some("The language model answered 500 Internal Server Error."));
 
         f.model.reply(Reply::words(&["Fine."]));
-        f.chat.send(Some(&started.conversation.id), "Second try").await.unwrap();
+        f.chat.send(Some(&started.conversation.id), "Second try", SourceScope::Off).await.unwrap();
         f.ended(2).await;
         let sent = f.model.requests()[1].body["messages"].as_array().unwrap().clone();
         let roles: Vec<_> = sent.iter().map(|m| m["role"].as_str().unwrap()).collect();
@@ -696,11 +924,11 @@ mod tests {
     async fn nothing_is_stored_when_the_model_is_not_running_or_the_question_is_empty() {
         let f = Fixture::new().await;
         f.ready.store(false, Ordering::SeqCst);
-        let error = f.chat.send(None, "Hello?").await.unwrap_err();
+        let error = f.chat.send(None, "Hello?", SourceScope::Off).await.unwrap_err();
         assert_eq!(error.to_string(), "The language model is not running.");
 
         f.ready.store(true, Ordering::SeqCst);
-        let error = f.chat.send(None, "   \n ").await.unwrap_err();
+        let error = f.chat.send(None, "   \n ", SourceScope::Off).await.unwrap_err();
         assert_eq!(error.to_string(), "Type a question first.");
 
         assert!(f.chat.conversations().unwrap().is_empty());
@@ -710,7 +938,7 @@ mod tests {
     #[tokio::test]
     async fn asking_in_a_conversation_that_was_deleted_is_refused() {
         let f = Fixture::new().await;
-        let error = f.chat.send(Some("gone"), "Hello?").await.unwrap_err();
+        let error = f.chat.send(Some("gone"), "Hello?", SourceScope::Off).await.unwrap_err();
         assert_eq!(error.to_string(), "That conversation no longer exists.");
         assert!(f.chat.conversation("gone").is_err());
     }
@@ -719,7 +947,7 @@ mod tests {
     async fn deleting_a_conversation_stops_its_answer_and_removes_everything() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Writing"]).then_hang());
-        let started = f.chat.send(None, "Question").await.unwrap();
+        let started = f.chat.send(None, "Question", SourceScope::Off).await.unwrap();
         f.until("a piece has arrived", || f.streamed_text() == "Writing").await;
 
         f.chat.delete(&started.conversation.id).await.unwrap();
@@ -734,12 +962,162 @@ mod tests {
         let f = Fixture::new().await;
         for question in ["First topic", "Second topic"] {
             f.model.reply(Reply::words(&["ok"]));
-            f.chat.send(None, question).await.unwrap();
+            f.chat.send(None, question, SourceScope::Off).await.unwrap();
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         f.ended(2).await;
         let titles: Vec<_> = f.chat.conversations().unwrap().into_iter().map(|c| c.title).collect();
         assert_eq!(titles, ["Second topic", "First topic"]);
+    }
+
+    // --- library sources ---------------------------------------------------
+
+    impl Fixture {
+        fn finds(&self, finding: Finding) {
+            *self.finder.finding.lock().unwrap() = finding;
+        }
+        fn asked(&self) -> Vec<(SourceScope, String)> {
+            self.finder.asked.lock().unwrap().clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn with_sources_off_the_library_is_not_searched() {
+        let f = Fixture::new().await;
+        f.model.reply(Reply::words(&["Hi."]));
+        let started = f.chat.send(None, "Hello", SourceScope::Off).await.unwrap();
+        let answer = f.ended(1).await;
+
+        assert!(f.asked().is_empty());
+        assert_eq!(answer.grounding, Some(Grounding::Off));
+        assert!(answer.sources.is_empty());
+        let request = &f.model.requests()[0];
+        assert_eq!(request.body["messages"][0]["content"], prompt::SYSTEM_PROMPT);
+        assert_eq!(f.db.message(started.answer.id).unwrap().unwrap().grounding, Some(Grounding::Off));
+    }
+
+    #[tokio::test]
+    async fn found_sources_are_given_to_the_model_saved_and_announced_first() {
+        let f = Fixture::new().await;
+        f.finds(Finding::Found(vec![found("Water", "An adult human is composed of 65% water.")]));
+        f.model.reply(Reply::words(&["About 65% [1]."]));
+        let started = f.chat.send(None, "How much of a human is water?", SourceScope::Active).await.unwrap();
+        let answer = f.ended(1).await;
+
+        // The first question is searched as typed: nothing to rewrite.
+        assert_eq!(f.asked(), [(SourceScope::Active, "How much of a human is water?".to_owned())]);
+        assert_eq!(f.model.requests().len(), 1, "no rewrite request for a first question");
+
+        let system = f.model.requests()[0].body["messages"][0]["content"].as_str().unwrap().to_owned();
+        assert!(system.contains("[1] Water (Vikidia)\nAn adult human is composed of 65% water."), "{system}");
+
+        assert_eq!(answer.grounding, Some(Grounding::Sources));
+        assert_eq!(answer.content, "About 65% [1].");
+        assert_eq!(answer.sources.len(), 1);
+        assert_eq!(answer.sources[0].title, "Water");
+        assert_eq!(answer.sources[0].number, 1);
+
+        // The sources are announced before any text.
+        let events = f.events.lock().unwrap().clone();
+        assert_eq!(events.first(), Some(&"sources"));
+        assert_eq!(events.last(), Some(&"finished"));
+        let announced = f.sources.lock().unwrap()[0].clone();
+        assert_eq!(announced.message_id, started.answer.id);
+        assert_eq!(announced.grounding, Grounding::Sources);
+        assert_eq!(announced.sources, answer.sources);
+
+        // And they come back with the conversation.
+        let stored = f.chat.conversation(&started.conversation.id).unwrap();
+        assert_eq!(stored.messages[1].sources, answer.sources);
+    }
+
+    #[tokio::test]
+    async fn a_follow_up_is_rewritten_into_a_standalone_search() {
+        let f = Fixture::new().await;
+        f.finds(Finding::Found(vec![found("Water", "Water is H2O.")]));
+        f.model.reply(Reply::words(&["Water is H2O [1]."]));
+        let first = f.chat.send(None, "What is water?", SourceScope::All).await.unwrap();
+        f.ended(1).await;
+
+        f.model.reply(Reply::completion("  \"ice frozen water\"\n"));
+        f.model.reply(Reply::words(&["Ice is frozen water."]));
+        f.chat
+            .send(Some(&first.conversation.id), "And what about ice?", SourceScope::All)
+            .await
+            .unwrap();
+        f.ended(2).await;
+
+        let asked = f.asked();
+        assert_eq!(asked[1], (SourceScope::All, "ice frozen water".to_owned()));
+
+        let rewrite = &f.model.requests()[1].body;
+        assert_eq!(rewrite["stream"], false);
+        let sent: Vec<&str> = rewrite["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["content"].as_str().unwrap())
+            .collect();
+        assert_eq!(sent[1], "What is water?");
+        assert_eq!(sent[2], "Water is H2O.", "earlier citations are not shown to the rewrite");
+        assert_eq!(sent.last(), Some(&"And what about ice?"));
+    }
+
+    #[tokio::test]
+    async fn if_the_rewrite_fails_the_question_is_searched_as_typed() {
+        let f = Fixture::new().await;
+        f.model.reply(Reply::words(&["Hi."]));
+        let first = f.chat.send(None, "What is water?", SourceScope::Active).await.unwrap();
+        f.ended(1).await;
+
+        f.model.reply(Reply::error(500, "boom"));
+        f.model.reply(Reply::words(&["Ok."]));
+        f.chat.send(Some(&first.conversation.id), "And ice?", SourceScope::Active).await.unwrap();
+        f.ended(2).await;
+        assert_eq!(f.asked()[1].1, "And ice?");
+    }
+
+    #[tokio::test]
+    async fn nothing_found_answers_anyway_without_sources_and_says_so() {
+        let f = Fixture::new().await;
+        f.finds(Finding::Found(Vec::new()));
+        f.model.reply(Reply::words(&["From what I know…"]));
+        f.chat.send(None, "Who won in 1066?", SourceScope::Active).await.unwrap();
+        let answer = f.ended(1).await;
+
+        assert_eq!(answer.grounding, Some(Grounding::NoneFound));
+        assert!(answer.sources.is_empty());
+        assert_eq!(answer.status, MessageStatus::Complete);
+        assert_eq!(f.model.requests()[0].body["messages"][0]["content"], prompt::SYSTEM_PROMPT);
+    }
+
+    #[tokio::test]
+    async fn a_library_that_cannot_be_searched_still_gets_an_answer() {
+        let f = Fixture::new().await;
+        f.finds(Finding::Fails("The library server is not running.".to_owned()));
+        f.model.reply(Reply::words(&["Answer."]));
+        f.chat.send(None, "Question", SourceScope::All).await.unwrap();
+        let answer = f.ended(1).await;
+        assert_eq!(answer.grounding, Some(Grounding::Unavailable));
+        assert_eq!(answer.content, "Answer.");
+    }
+
+    #[tokio::test]
+    async fn stopping_while_the_library_is_searched_ends_at_once() {
+        let f = Fixture::new().await;
+        f.finds(Finding::Hangs);
+        let started = f.chat.send(None, "Question", SourceScope::Active).await.unwrap();
+        f.until("the search has started", || !f.asked().is_empty()).await;
+
+        let before = Instant::now();
+        f.chat.stop(&started.conversation.id).await;
+        assert!(before.elapsed() < Duration::from_secs(2));
+
+        let answer = f.db.message(started.answer.id).unwrap().unwrap();
+        assert_eq!(answer.status, MessageStatus::Stopped);
+        assert_eq!(answer.grounding, None, "it never got as far as knowing");
+        assert!(f.model.requests().is_empty(), "the model was never asked");
+        assert!(f.sources.lock().unwrap().is_empty());
     }
 
     #[test]

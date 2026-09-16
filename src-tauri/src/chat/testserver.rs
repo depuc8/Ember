@@ -24,8 +24,10 @@ enum Ending {
 #[derive(Debug, Clone)]
 pub struct Reply {
     status: u16,
-    /// For an error status, the whole body.
+    /// For an error status, or a whole (not streamed) answer, the body.
     body: String,
+    /// Answer with `body` as JSON in one piece instead of streaming.
+    whole: bool,
     words: Vec<String>,
     ending: Ending,
 }
@@ -38,6 +40,22 @@ impl Reply {
             body: String::new(),
             words: words.iter().map(|w| (*w).to_owned()).collect(),
             ending: Ending::Finish,
+            whole: false,
+        }
+    }
+
+    /// Answer in one piece, as llama-server does when `stream` is false.
+    pub fn completion(content: &str) -> Self {
+        let body = serde_json::json!({
+            "choices": [{ "index": 0, "message": { "role": "assistant", "content": content }, "finish_reason": "stop" }],
+            "object": "chat.completion",
+        });
+        Self {
+            status: 200,
+            body: body.to_string(),
+            words: Vec::new(),
+            ending: Ending::Finish,
+            whole: true,
         }
     }
 
@@ -58,6 +76,7 @@ impl Reply {
             body: body.to_owned(),
             words: Vec::new(),
             ending: Ending::Finish,
+            whole: false,
         }
     }
 }
@@ -176,8 +195,9 @@ async fn serve(mut stream: TcpStream, state: Arc<State>) {
         .pop_front()
         .unwrap_or_else(|| Reply::error(500, "no reply was scripted for this request"));
 
-    if reply.status != 200 {
+    if reply.status != 200 || reply.whole {
         let reason = match reply.status {
+            200 => "OK",
             400 => "Bad Request",
             401 => "Unauthorized",
             _ => "Internal Server Error",

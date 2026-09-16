@@ -20,7 +20,8 @@ use tauri::{App, Emitter, Manager, RunEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use catalog::Catalog;
-use chat::{Chat, ChatDelta, ChatParams};
+use chat::finder::LibraryFinder;
+use chat::{Chat, ChatDelta, ChatParams, ChatSources};
 use db::{ChatMessage, Db};
 use downloads::engine::RetryPolicy;
 use downloads::{DownloadInfo, Downloads};
@@ -28,6 +29,7 @@ use error::{AppError, AppResult};
 use helpers::Helpers;
 use libraries::Libraries;
 use paths::AppPaths;
+use retrieval::{RetrievalParams, Retriever};
 use supervisor::{ServiceId, ServiceState, ServiceStatus};
 use viewer::ViewerProxy;
 
@@ -41,6 +43,8 @@ const DOWNLOADS_CHANGED_EVENT: &str = "downloads:changed";
 const DOWNLOAD_PROGRESS_EVENT: &str = "download:progress";
 /// Event carrying a `ChatDelta`: the next piece of the answer being written.
 const CHAT_DELTA_EVENT: &str = "chat:delta";
+/// Event carrying `ChatSources` once an answer knows what it draws on.
+const CHAT_SOURCES_EVENT: &str = "chat:sources";
 /// Event carrying the final `ChatMessage` when an answer ends, however it ends.
 const CHAT_FINISHED_EVENT: &str = "chat:finished";
 
@@ -117,6 +121,7 @@ pub fn run() {
             commands::chat::open_conversation,
             commands::chat::start_new_chat,
             commands::chat::send_chat_message,
+            commands::chat::set_chat_sources,
             commands::chat::stop_chat,
             commands::chat::delete_conversation,
         ])
@@ -242,13 +247,37 @@ fn init(app: &App) -> AppResult<Backend> {
         Arc::new(ViewerProxy::start(upstream, dark)?)
     };
 
+    // Library search for answers goes straight to kiwix-serve, not through
+    // the viewer proxy.
+    let kiwix = helpers.clone();
+    let retriever = Retriever::new(
+        helpers.http().clone(),
+        Arc::new(move || {
+            let status = kiwix.status(ServiceId::Kiwix);
+            status
+                .port
+                .filter(|_| status.state == ServiceState::Ready)
+                .map(|port| format!("http://127.0.0.1:{port}"))
+        }),
+        RetrievalParams::default(),
+    );
+    let finder = Arc::new(LibraryFinder {
+        retriever,
+        libraries: libraries.clone(),
+    });
+
     let model = helpers.clone();
-    let (delta_handle, finished_handle) = (app.handle().clone(), app.handle().clone());
+    let (sources_handle, delta_handle, finished_handle) =
+        (app.handle().clone(), app.handle().clone(), app.handle().clone());
     let chat = Chat::new(
         db.clone(),
         Arc::new(move || model.llm_endpoint()),
+        finder,
         runtime.clone(),
         ChatParams::default(),
+        move |sources: &ChatSources| {
+            let _ = sources_handle.emit(CHAT_SOURCES_EVENT, sources);
+        },
         move |delta: &ChatDelta| {
             let _ = delta_handle.emit(CHAT_DELTA_EVENT, delta);
         },
