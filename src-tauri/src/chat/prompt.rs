@@ -15,9 +15,9 @@ Use Markdown when it makes the answer easier to read.";
 /// Instructions when the answer has library sources to draw on.
 const GROUNDED_PROMPT: &str = "You are Ember, a helpful and knowledgeable assistant. Answer the \
 user's question using the numbered sources below, which come from the user's offline library. \
-After each fact you take from a source, cite it with its number in square brackets, like [1] or \
-[2]. Only cite numbers that appear below. If the sources do not answer the question, say so, then \
-answer from your own knowledge without citing. Use Markdown when it makes the answer easier to read.";
+After each fact you take from a source, cite that source's number in square brackets, like [1]. \
+Cite only a source that actually says what you wrote, never all of them at once. If the sources \
+do not answer the question, say so, then answer from your own knowledge without citing. Use Markdown when it makes the answer easier to read.";
 
 /// Instructions for turning a follow-up into a standalone search.
 const REWRITE_PROMPT: &str = "Rewrite the user's last question as a short standalone search query \
