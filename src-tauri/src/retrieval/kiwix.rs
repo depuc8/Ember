@@ -44,8 +44,21 @@ pub fn content_url(base: &str, book: &str, path: &str) -> String {
     format!("{base}/content/{book}/{path}")
 }
 
-/// The articles in a search answer, best first. Links to other books are
-/// ignored.
+/// MediaWiki pages that are not articles: portals, categories, help and the
+/// like. Some archives (Vikidia) include them, and they are navigation.
+const NON_ARTICLE_PREFIXES: &[&str] = &[
+    "Portal:", "Category:", "Template:", "Help:", "File:", "Special:", "Talk:", "User:",
+    "Wikipedia:", "Vikidia:", "Project:", "MediaWiki:", "Module:",
+];
+
+/// Whether a path is an article rather than a navigation page.
+pub fn is_article(path: &str) -> bool {
+    let decoded = path.replace("%3A", ":").replace("%3a", ":");
+    !NON_ARTICLE_PREFIXES.iter().any(|prefix| decoded.starts_with(prefix))
+}
+
+/// The articles in a search answer, best first. Links to other books, and
+/// navigation pages, are ignored.
 pub fn parse_search(xml: &str, book: &str) -> Result<Vec<Hit>, String> {
     let prefix = format!("/content/{book}/");
     let mut reader = Reader::from_str(xml);
@@ -94,7 +107,7 @@ pub fn parse_search(xml: &str, book: &str) -> Result<Vec<Hit>, String> {
                 b"item" => {
                     in_item = false;
                     if let Some(path) = link.trim().strip_prefix(&prefix) {
-                        if !path.is_empty() {
+                        if !path.is_empty() && is_article(path) {
                             hits.push(Hit {
                                 title: title.trim().to_owned(),
                                 path: path.to_owned(),
@@ -127,7 +140,7 @@ pub fn parse_suggest(json: &str) -> Result<Vec<Hit>, String> {
         serde_json::from_str(json).map_err(|e| format!("the suggestions could not be read: {e}"))?;
     Ok(suggestions
         .into_iter()
-        .filter(|s| s.kind == "path")
+        .filter(|s| s.kind == "path" && s.path.as_deref().is_some_and(is_article))
         .filter_map(|s| {
             let path = s.path?;
             Some(Hit {
@@ -179,6 +192,22 @@ mod tests {
             <book><title>Vikidia</title></book><wordCount>10</wordCount></item></channel></rss>"#;
         let hits = parse_search(xml, "b").unwrap();
         assert_eq!(hits, [Hit { title: "Rivers & Seas".to_owned(), path: "Rivers_%26_Seas".to_owned() }]);
+    }
+
+    #[test]
+    fn navigation_pages_are_not_articles() {
+        assert!(!is_article("Portal:Water/Tools"));
+        assert!(!is_article("Portal%3AWater"));
+        assert!(!is_article("Category:Rivers"));
+        assert!(is_article("Water"));
+        assert!(is_article("Human_body"));
+        assert!(is_article("Star_Wars:_A_New_Hope"), "a colon later in a title is fine");
+
+        let xml = r#"<rss><channel><item><title>Portal:Water</title><link>/content/b/Portal:Water</link></item>
+            <item><title>Water</title><link>/content/b/Water</link></item></channel></rss>"#;
+        let hits = parse_search(xml, "b").unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "Water");
     }
 
     #[test]

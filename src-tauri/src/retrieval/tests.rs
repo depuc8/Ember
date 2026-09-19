@@ -295,6 +295,14 @@ async fn an_unreachable_library_server_is_an_error_not_an_empty_answer() {
 }
 
 #[test]
+fn fetching_is_shared_fairly_between_archives() {
+    assert_eq!(per_book_share(5, 1), 10);
+    assert_eq!(per_book_share(5, 2), 10);
+    assert_eq!(per_book_share(5, 4), 5);
+    assert_eq!(per_book_share(5, 10), 3, "at least three each");
+}
+
+#[test]
 fn merging_favours_articles_found_by_more_words() {
     let hit = |p: &str| Hit { title: p.to_owned(), path: p.to_owned() };
     let merged = merge_by_agreement(&[vec![hit("A"), hit("B")], vec![hit("C"), hit("B")]]);

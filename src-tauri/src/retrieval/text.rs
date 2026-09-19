@@ -11,8 +11,9 @@ const STOPWORDS: &[&str] = &[
     "are", "as", "at", "be", "because", "been", "before", "being", "below", "between", "both",
     "but", "by", "can", "could", "did", "do", "does", "doing", "down", "during", "each", "explain",
     "few", "for", "from", "further", "give", "had", "has", "have", "having", "he", "her", "here",
-    "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "know", "me",
-    "more", "most", "my", "no", "nor", "not", "of", "off", "on", "once", "only", "or", "other",
+    "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "know", "many",
+    "me", "more", "most", "much", "my", "no", "nor", "not", "of", "off", "on", "once", "only", "or",
+    "other",
     "our", "out", "over", "own", "please", "same", "she", "should", "so", "some", "such", "tell",
     "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
     "through", "to", "too", "under", "until", "up", "us", "very", "was", "we", "were", "what",
@@ -45,13 +46,23 @@ fn is_stopword(term: &str) -> bool {
 /// If every word is a stopword (or the text is not English), all terms are
 /// kept rather than none.
 pub fn keywords(text: &str) -> Vec<String> {
-    let all = tokens(text);
-    let meaningful: Vec<String> = all
-        .iter()
-        .filter(|term| !is_stopword(term) && term.chars().count() > 1)
-        .cloned()
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
         .collect();
-    let chosen = if meaningful.is_empty() { all } else { meaningful };
+    // Stopwords are judged as written: normalising first would turn "does"
+    // into "doe" and "this" into "thi", which are not on the list.
+    let meaningful: Vec<String> = words
+        .iter()
+        .filter(|word| !is_stopword(word) && word.chars().count() > 1)
+        .map(|word| normalise(word))
+        .collect();
+    let chosen = if meaningful.is_empty() {
+        words.iter().map(|word| normalise(word)).collect()
+    } else {
+        meaningful
+    };
 
     let mut seen = std::collections::HashSet::new();
     chosen.into_iter().filter(|term| seen.insert(term.clone())).collect()
@@ -68,10 +79,7 @@ pub fn search_words(text: &str) -> Vec<String> {
     let meaningful: Vec<&str> = words
         .iter()
         .copied()
-        .filter(|word| {
-            let lower = word.to_lowercase();
-            !is_stopword(&lower) && !is_stopword(&normalise(&lower)) && word.chars().count() > 1
-        })
+        .filter(|word| !is_stopword(&word.to_lowercase()) && word.chars().count() > 1)
         .collect();
     let chosen = if meaningful.is_empty() { words } else { meaningful };
     chosen
@@ -114,6 +122,17 @@ mod tests {
     fn keywords_drop_question_words_and_repeats() {
         assert_eq!(keywords("What is water made of?"), ["water", "made"]);
         assert_eq!(keywords("Tell me about rivers and more rivers"), ["river"]);
+    }
+
+    #[test]
+    fn words_of_quantity_are_not_searched_for() {
+        // Searching Vikidia for "much human body water" ranks Blood first;
+        // without "much", Human body comes first.
+        assert_eq!(search_words("How much of the human body is water?"), ["human", "body", "water"]);
+        assert_eq!(keywords("How many legs does a spider have?"), ["leg", "spider"]);
+        // "this" must not survive as "thi"; "always" becoming "alway" is fine,
+        // since article text is normalised the same way.
+        assert_eq!(keywords("Is this always true?"), ["alway", "true"]);
     }
 
     #[test]

@@ -13,6 +13,10 @@ const B: f64 = 0.75;
 /// paragraph's heading: they say what the paragraph is about.
 const TITLE_BONUS: f64 = 0.6;
 const HEADING_BONUS: f64 = 0.3;
+/// Table rows ("Tafa | natural geographic object, body of water") are terse
+/// lists of values. BM25 rates short text with repeated terms highly, which
+/// lets them outrank prose that actually explains something.
+const TABLE_ROW_WEIGHT: f64 = 0.5;
 
 /// One article that search found, with its text.
 #[derive(Debug, Clone)]
@@ -91,6 +95,9 @@ pub fn score(candidates: &[Candidate], query_terms: &[String]) -> Vec<Chosen> {
             .as_deref()
             .map(text::tokens)
             .unwrap_or_default();
+        if candidates[*c].paragraphs[*p].text.contains(" | ") {
+            total *= TABLE_ROW_WEIGHT;
+        }
         for query_term in query_terms {
             if title_terms.contains(query_term) {
                 total += TITLE_BONUS;
@@ -279,6 +286,17 @@ mod tests {
         scored.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
         let best = &candidates[0].paragraphs[scored[0].paragraph].text;
         assert!(best.contains("65%"), "best paragraph: {best}");
+    }
+
+    #[test]
+    fn prose_outranks_a_table_row_with_the_same_terms() {
+        let candidates = [
+            candidate("Sea", &["Tafa | natural geographic object, body of water, marine water body"]),
+            candidate("Human body", &["An adult human body is made of about 65% water."]),
+        ];
+        let mut scored = score(&candidates, &terms("human body water"));
+        scored.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+        assert_eq!(scored[0].candidate, 1);
     }
 
     #[test]

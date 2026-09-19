@@ -125,8 +125,9 @@ impl Retriever {
             return Ok(Vec::new());
         }
 
-        // 1. Search every archive at once.
-        let per_book = self.params.max_articles * 2;
+        // 1. Search every archive at once. Each gets the same share of the
+        // articles fetched, and scoring decides between them afterwards.
+        let per_book = per_book_share(self.params.max_articles, books.len());
         let mut searches = JoinSet::new();
         for (index, book) in books.iter().enumerate() {
             let (http, base, book, words) = (self.http.clone(), base.clone(), book.clone(), words.clone());
@@ -139,16 +140,11 @@ impl Retriever {
             }
         }
 
-        // Take the best of each archive in turn, so every library gets a say.
-        let mut picks: Vec<(usize, Hit)> = Vec::new();
-        for rank in 0..per_book {
-            for (index, hits) in found.iter().enumerate() {
-                if let Some(hit) = hits.get(rank) {
-                    picks.push((index, hit.clone()));
-                }
-            }
-        }
-        picks.truncate(per_book);
+        let picks: Vec<(usize, Hit)> = found
+            .into_iter()
+            .enumerate()
+            .flat_map(|(index, hits)| hits.into_iter().take(per_book).map(move |hit| (index, hit)))
+            .collect();
         if picks.is_empty() {
             return Ok(Vec::new());
         }
@@ -206,6 +202,15 @@ impl Retriever {
             })
             .collect())
     }
+}
+
+/// How many articles to fetch from each archive: twice the number that can
+/// be cited from a single archive, shared out when there are several, but
+/// never fewer than three each and never more than twenty in total.
+fn per_book_share(max_articles: usize, books: usize) -> usize {
+    const MOST_FETCHED: usize = 20;
+    let books = books.max(1);
+    (max_articles * 2).min(MOST_FETCHED / books).max(3)
 }
 
 /// The articles of one archive that best match `words`, best first.
