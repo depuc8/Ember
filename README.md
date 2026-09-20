@@ -76,6 +76,19 @@ app's database; earlier ones can be reopened from the chat panel. Stopping
 an answer, or switching conversation while one is being written, keeps the
 text written so far.
 
+### Sources and citations
+
+Unless sources are switched off, Ember searches your libraries before
+answering: the active one or all of them, chosen above the question box.
+`kiwix-serve` requires every search word to match and will not search
+archives in different languages together, so each archive is searched on its
+own with the question's meaningful words, falling back to single words and
+to title suggestions. Follow-up questions are first rewritten by the model
+into a standalone search. The best paragraphs of the articles found (scored
+with BM25) are given to the model as numbered sources, which it cites as
+`[1]`, `[2]`; those become links to the articles. PDFs inside archives are
+not searched, as their text cannot be read.
+
 Other useful commands:
 
 | Command             | What it does                               |
