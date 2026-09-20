@@ -4,7 +4,9 @@ import {
   hasBackend,
   ipc,
   type ChatMessage,
+  type ChatSources,
   type ConversationSummary,
+  type SourceScope,
 } from "../lib/ipc";
 
 interface ChatState {
@@ -21,6 +23,8 @@ interface ChatState {
   sending: boolean;
   /** Whether the list of past conversations is showing. */
   listOpen: boolean;
+  /** Which libraries answers draw on. */
+  scope: SourceScope;
   error: string | null;
 
   /** Load the conversations and listen for answers. Returns the unsubscribe function. */
@@ -36,6 +40,7 @@ interface ChatState {
   open: (id: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   setListOpen: (open: boolean) => void;
+  setScope: (scope: SourceScope) => Promise<void>;
   clearError: () => void;
 }
 
@@ -44,6 +49,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
   // returned the message it belongs to. Pieces for a message not yet in the
   // list are kept here until it is.
   const earlyText = new Map<number, string>();
+  const earlySources = new Map<number, ChatSources>();
   const earlyEnd = new Map<number, ChatMessage>();
 
   const fail = (error: unknown) => set({ error: errorMessage(error) });
@@ -75,11 +81,27 @@ export const useChatStore = create<ChatState>()((set, get) => {
     draft: "",
     sending: false,
     listOpen: false,
+    scope: "active",
     error: null,
 
     connect: () => {
       if (!hasBackend()) return () => {};
       let active = true;
+
+      const onSources = ipc.onChatSources((found) => {
+        if (!active) return;
+        if (!get().messages.some((m) => m.id === found.message_id)) {
+          if (get().sending) earlySources.set(found.message_id, found);
+          return;
+        }
+        set((state) => ({
+          messages: state.messages.map((m) =>
+            m.id === found.message_id
+              ? { ...m, grounding: found.grounding, sources: found.sources }
+              : m,
+          ),
+        }));
+      });
 
       const onDelta = ipc.onChatDelta((delta) => {
         if (!active) return;
@@ -114,7 +136,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
         void refreshList();
       });
 
-      void Promise.all([onDelta, onFinished])
+      void Promise.all([onSources, onDelta, onFinished])
         .then(() => ipc.chatState())
         .then((state) => {
           if (!active) return;
@@ -123,13 +145,14 @@ export const useChatStore = create<ChatState>()((set, get) => {
             currentId: state.current?.summary.id ?? null,
             messages: state.current?.messages ?? [],
             answeringId: state.answering,
+            scope: state.scope,
           });
         })
         .catch(fail);
 
       return () => {
         active = false;
-        for (const unlisten of [onDelta, onFinished]) {
+        for (const unlisten of [onSources, onDelta, onFinished]) {
           void unlisten.then((stop) => stop()).catch(() => {});
         }
       };
@@ -138,19 +161,24 @@ export const useChatStore = create<ChatState>()((set, get) => {
     setDraft: (draft) => set({ draft }),
 
     send: async () => {
-      const { draft, sending, currentId } = get();
+      const { draft, sending, currentId, scope } = get();
       const text = draft.trim();
       if (!text || sending) return;
       set({ sending: true, error: null });
       try {
-        const started = await ipc.sendChatMessage(currentId, text);
+        const started = await ipc.sendChatMessage(currentId, text, scope);
         // Anything that arrived for the answer before this point.
         const ended = earlyEnd.get(started.answer.id);
+        const found = earlySources.get(started.answer.id);
         const answer: ChatMessage = ended ?? {
           ...started.answer,
           content: earlyText.get(started.answer.id) ?? "",
+          // With sources off there is nothing to look for; don't show a search.
+          grounding: found?.grounding ?? (scope === "off" ? "off" : null),
+          sources: found?.sources ?? [],
         };
         earlyText.clear();
+        earlySources.clear();
         earlyEnd.clear();
 
         set((state) => ({
@@ -214,6 +242,15 @@ export const useChatStore = create<ChatState>()((set, get) => {
     setListOpen: (open) => {
       set({ listOpen: open });
       if (open) void refreshList();
+    },
+
+    setScope: async (scope) => {
+      set({ scope });
+      try {
+        await ipc.setChatSources(scope);
+      } catch (error) {
+        fail(error);
+      }
     },
 
     clearError: () => set({ error: null }),

@@ -182,6 +182,25 @@ export type ChatRole = "user" | "assistant";
 /** `streaming` while the answer is being written; `stopped` if the user cut it short. */
 export type MessageStatus = "complete" | "streaming" | "stopped" | "error";
 
+/** Which libraries answers draw on. */
+export type SourceScope = "active" | "all" | "off";
+
+/** How an answer was grounded in the library. */
+export type Grounding = "sources" | "none_found" | "unavailable" | "off";
+
+/** A numbered source an answer was given, which it may cite as `[n]`. */
+export interface MessageSource {
+  number: number;
+  library_id: string;
+  /** The library's title when the answer was written. */
+  library_title: string;
+  /** The article's path inside its library, URL-encoded as in links. */
+  path: string;
+  title: string;
+  /** The text the model was given, paragraphs separated by blank lines. */
+  excerpt: string;
+}
+
 export interface ChatMessage {
   id: number;
   conversation_id: string;
@@ -191,6 +210,9 @@ export interface ChatMessage {
   /** Why the answer failed, when `status` is `error`. */
   error: string | null;
   created_at: string;
+  /** For answers: null while sources are being looked for, and for old answers. */
+  grounding: Grounding | null;
+  sources: MessageSource[];
 }
 
 export interface ConversationSummary {
@@ -214,6 +236,14 @@ export interface ChatStarted {
   answer: ChatMessage;
 }
 
+/** What an answer draws on, sent before its text starts arriving. */
+export interface ChatSources {
+  conversation_id: string;
+  message_id: number;
+  grounding: Grounding;
+  sources: MessageSource[];
+}
+
 /** The next piece of an answer being written. */
 export interface ChatDelta {
   conversation_id: string;
@@ -227,6 +257,8 @@ export interface ChatState {
   current: Conversation | null;
   /** The conversation an answer is being written in right now, if any. */
   answering: string | null;
+  /** Which libraries answers draw on. */
+  scope: SourceScope;
 }
 
 /** False when the UI is opened in a plain browser, where there is no backend. */
@@ -301,11 +333,14 @@ export const ipc = {
   openConversation: (id: string) => invoke<Conversation>("open_conversation", { id }),
   startNewChat: () => invoke<void>("start_new_chat"),
   /** Ask in a conversation, or in a new one when `conversationId` is null. */
-  sendChatMessage: (conversationId: string | null, text: string) =>
-    invoke<ChatStarted>("send_chat_message", { conversationId, text }),
+  sendChatMessage: (conversationId: string | null, text: string, scope: SourceScope) =>
+    invoke<ChatStarted>("send_chat_message", { conversationId, text, scope }),
+  setChatSources: (scope: SourceScope) => invoke<void>("set_chat_sources", { scope }),
   stopChat: (conversationId: string) => invoke<void>("stop_chat", { conversationId }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
 
+  onChatSources: (handler: (sources: ChatSources) => void): Promise<UnlistenFn> =>
+    listen<ChatSources>("chat:sources", (event) => handler(event.payload)),
   onChatDelta: (handler: (delta: ChatDelta) => void): Promise<UnlistenFn> =>
     listen<ChatDelta>("chat:delta", (event) => handler(event.payload)),
   /** The final state of an answer, however it ended. */

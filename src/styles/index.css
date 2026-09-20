@@ -165,6 +165,34 @@ body {
 }
 
 /* --------------------------------------------------------------------------
+   Citations in answers: a small raised number that opens its source
+   -------------------------------------------------------------------------- */
+.citation {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.05rem;
+  height: 1.05rem;
+  margin: 0 1px;
+  padding: 0 3px;
+  border-radius: var(--radius-sm);
+  background: rgba(124, 45, 18, 0.6);
+  color: #fdba74;
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 10px;
+  line-height: 1;
+  vertical-align: super;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.citation:hover,
+.citation:focus-visible {
+  background: var(--color-ember-dim);
+  color: #fff;
+  outline: none;
+}
+
+/* --------------------------------------------------------------------------
    Markdown in answers
    -------------------------------------------------------------------------- */
 .markdown > :first-child { margin-top: 0; }
