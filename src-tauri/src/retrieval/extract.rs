@@ -50,6 +50,11 @@ const SKIPPED_MARKERS: &[&str] = &[
     "printfooter",
 ];
 
+/// Links to portal pages. A table holding one is a portal banner ("Human
+/// body Portal — All articles about the Human body"), which some archives
+/// mark only with inline styles.
+const PORTAL_LINKS: &str = r#"a[href^="Portal:"], a[href^="Portal%3A"], a[href^="Portal%3a"]"#;
+
 /// Elements that start a new paragraph.
 const BLOCK_TAGS: &[&str] = &[
     "p", "div", "section", "li", "ul", "ol", "dl", "dd", "dt", "blockquote", "pre", "table", "tr",
@@ -83,7 +88,7 @@ pub fn extract(html: &str) -> ArticleText {
         document.select(&selector).next()
     });
 
-    let mut walker = Walker::default();
+    let mut walker = Walker::new();
     if let Some(root) = root {
         walker.walk(root);
     }
@@ -111,13 +116,25 @@ fn page_title(document: &Html) -> String {
     String::new()
 }
 
-#[derive(Default)]
 struct Walker {
+    portal_links: Selector,
     paragraphs: Vec<Paragraph>,
     heading: Option<String>,
     current: String,
     /// Inside a heading: its text becomes the heading, not a paragraph.
     in_heading: bool,
+}
+
+impl Walker {
+    fn new() -> Self {
+        Self {
+            portal_links: Selector::parse(PORTAL_LINKS).expect("the portal selector is valid"),
+            paragraphs: Vec::new(),
+            heading: None,
+            current: String::new(),
+            in_heading: false,
+        }
+    }
 }
 
 impl Walker {
@@ -137,6 +154,9 @@ impl Walker {
                     };
                     let tag = el.name();
                     if skipped(tag, el.attr("class"), el.attr("id")) {
+                        continue;
+                    }
+                    if tag == "table" && child_el.select(&self.portal_links).next().is_some() {
                         continue;
                     }
                     if tag.len() == 2 && tag.starts_with('h') && tag.as_bytes()[1].is_ascii_digit() {
@@ -298,6 +318,14 @@ mod tests {
         assert!(text.contains("H2O") || text.contains("H 2 O"), "{text}");
         assert!(!text.contains("[1]"), "footnote markers are left out");
         assert!(!text.to_lowercase().contains("kiwix"), "the ZIM footer is left out");
+    }
+
+    #[test]
+    fn a_portal_banner_marked_only_by_inline_styles_is_left_out() {
+        let article = extract(include_str!("fixtures/vikidia_homeopathy.html"));
+        let text = all_text(&article);
+        assert!(!text.contains("All articles about"), "{text}");
+        assert!(text.to_lowercase().contains("homeopathy"), "the article itself is kept: {text}");
     }
 
     #[test]
