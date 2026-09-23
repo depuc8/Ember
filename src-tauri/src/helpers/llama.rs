@@ -16,9 +16,6 @@ use std::time::Duration;
 use crate::supervisor::process::{self, CommandSpec};
 use crate::supervisor::{BoxFuture, Launcher, LogBuffer, Process};
 
-/// Context window used until it becomes configurable in Settings.
-pub const DEFAULT_CONTEXT_SIZE: u32 = 8192;
-
 pub struct LlamaLauncher {
     pub binary: PathBuf,
     pub model: PathBuf,

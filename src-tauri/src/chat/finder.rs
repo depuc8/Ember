@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::libraries::{Libraries, Library};
-use crate::retrieval::{Book, Retriever, Source, SourceScope};
+use crate::retrieval::{Book, RetrievalParams, Retriever, Source, SourceScope};
 use crate::supervisor::BoxFuture;
 
 use super::SourceFinder;
@@ -37,11 +37,16 @@ fn books_for(scope: SourceScope, libraries: &[Library], active_id: Option<&str>)
 }
 
 impl SourceFinder for LibraryFinder {
-    fn find<'a>(&'a self, scope: SourceScope, query: &'a str) -> BoxFuture<'a, Result<Vec<Source>, String>> {
+    fn find<'a>(
+        &'a self,
+        scope: SourceScope,
+        query: &'a str,
+        params: RetrievalParams,
+    ) -> BoxFuture<'a, Result<Vec<Source>, String>> {
         Box::pin(async move {
             let list = self.libraries.list().map_err(|e| e.to_string())?;
             let books = books_for(scope, &list.libraries, list.active_id.as_deref());
-            self.retriever.retrieve(&books, query).await
+            self.retriever.retrieve_with(&books, query, params).await
         })
     }
 }

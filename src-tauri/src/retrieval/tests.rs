@@ -166,8 +166,23 @@ fn book(library_id: &str, title: &str, book_name: &str) -> Book {
     }
 }
 
-fn retriever(kiwix: &FakeKiwix, params: RetrievalParams) -> Retriever {
-    Retriever::new(reqwest::Client::builder().no_proxy().build().unwrap(), kiwix.base_source(), params)
+/// A retriever with fixed limits, so each test reads as one call.
+struct Limited {
+    retriever: Retriever,
+    params: RetrievalParams,
+}
+
+impl Limited {
+    async fn retrieve(&self, books: &[Book], query: &str) -> Result<Vec<Source>, String> {
+        self.retriever.retrieve_with(books, query, self.params).await
+    }
+}
+
+fn retriever(kiwix: &FakeKiwix, params: RetrievalParams) -> Limited {
+    Limited {
+        retriever: Retriever::new(reqwest::Client::builder().no_proxy().build().unwrap(), kiwix.base_source()),
+        params,
+    }
 }
 
 #[tokio::test]
@@ -289,8 +304,11 @@ async fn the_quoted_text_stays_within_the_budget() {
 #[tokio::test]
 async fn an_unreachable_library_server_is_an_error_not_an_empty_answer() {
     let down: KiwixBase = Arc::new(|| None);
-    let retriever = Retriever::new(reqwest::Client::new(), down, RetrievalParams::default());
-    let error = retriever.retrieve(&[book("l", "L", "b")], "water").await.unwrap_err();
+    let retriever = Retriever::new(reqwest::Client::new(), down);
+    let error = retriever
+        .retrieve_with(&[book("l", "L", "b")], "water", RetrievalParams::default())
+        .await
+        .unwrap_err();
     assert_eq!(error, "The library server is not running.");
 }
 

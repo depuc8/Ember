@@ -30,7 +30,8 @@ use tokio_util::sync::CancellationToken;
 use crate::db::{ChatMessage, ChatRole, ConversationSummary, Db, Grounding, MessageSource, MessageStatus};
 use crate::error::{AppError, AppResult};
 use crate::helpers::LlmEndpoint;
-use crate::retrieval::{Source, SourceScope};
+use crate::retrieval::{RetrievalParams, Source, SourceScope};
+use crate::settings::Settings;
 use crate::supervisor::BoxFuture;
 use prompt::WireMessage;
 use sse::{SseDecoder, StreamEvent};
@@ -45,22 +46,21 @@ const SAVE_INTERVAL: Duration = Duration::from_secs(2);
 /// How long stopping waits for the answer's task to wind up.
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
-/// How the model is asked to answer. These become settings in a later milestone.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ChatParams {
-    pub temperature: f32,
-    pub top_p: f32,
-    /// The most tokens an answer may have.
-    pub max_tokens: u32,
-}
+/// The most article text given to the model, in characters. Smaller
+/// context windows get less: see `retrieval_params`.
+const MAX_SOURCE_CHARS: usize = 6000;
 
-impl Default for ChatParams {
-    fn default() -> Self {
-        Self {
-            temperature: 0.7,
-            top_p: 0.95,
-            max_tokens: 1024,
-        }
+/// The current settings, read afresh for every answer.
+pub type SettingsSource = Arc<dyn Fn() -> Settings + Send + Sync>;
+
+/// How much the library may contribute to an answer: the number of sources
+/// chosen in Settings, and no more than three fifths of the prompt's room,
+/// so the question and some of the conversation always fit beside them.
+pub fn retrieval_params(settings: &Settings, context_size: u32) -> RetrievalParams {
+    let room = prompt::prompt_budget(context_size, settings.max_tokens);
+    RetrievalParams {
+        max_articles: settings.max_sources as usize,
+        budget_chars: MAX_SOURCE_CHARS.min(room * 3 / 5),
     }
 }
 
@@ -95,7 +95,12 @@ pub trait SourceFinder: Send + Sync {
     /// Sources for `query` from the libraries `scope` covers. An empty list
     /// means nothing relevant was found; `Err` that the library could not
     /// be searched. Never called with `SourceScope::Off`.
-    fn find<'a>(&'a self, scope: SourceScope, query: &'a str) -> BoxFuture<'a, Result<Vec<Source>, String>>;
+    fn find<'a>(
+        &'a self,
+        scope: SourceScope,
+        query: &'a str,
+        params: RetrievalParams,
+    ) -> BoxFuture<'a, Result<Vec<Source>, String>>;
 }
 
 /// How an answer is grounded, sent once its sources are known and before
@@ -134,7 +139,7 @@ struct Inner {
     finder: Arc<dyn SourceFinder>,
     http: reqwest::Client,
     runtime: Handle,
-    params: ChatParams,
+    settings: SettingsSource,
     /// The answer being written, if any.
     active: Mutex<Option<Active>>,
     generation: AtomicU64,
@@ -172,7 +177,7 @@ impl Chat {
         endpoint: EndpointSource,
         finder: Arc<dyn SourceFinder>,
         runtime: Handle,
-        params: ChatParams,
+        settings: SettingsSource,
         on_sources: impl Fn(&ChatSources) + Send + Sync + 'static,
         on_delta: impl Fn(&ChatDelta) + Send + Sync + 'static,
         on_finished: impl Fn(&ChatMessage) + Send + Sync + 'static,
@@ -192,7 +197,7 @@ impl Chat {
                 finder,
                 http,
                 runtime,
-                params,
+                settings,
                 active: Mutex::new(None),
                 generation: AtomicU64::new(0),
                 on_sources: Box::new(on_sources),
@@ -336,8 +341,10 @@ impl Chat {
             scope,
         } = request;
         let mut text = String::new();
+        let settings = (self.inner.settings)();
+        let limits = retrieval_params(&settings, endpoint.context_size);
 
-        let end = match self.ground(&endpoint, &history, &question, scope, cancel).await {
+        let end = match self.ground(&endpoint, &history, &question, scope, limits, cancel).await {
             None => Ok(StreamEnd::Cancelled),
             Some((grounding, sources)) => {
                 if let Err(e) = self.inner.db.set_grounding(answer.id, grounding, &sources) {
@@ -358,9 +365,9 @@ impl Chat {
                     &system,
                     &history,
                     &question,
-                    prompt::prompt_budget(endpoint.context_size, self.inner.params.max_tokens),
+                    prompt::prompt_budget(endpoint.context_size, settings.max_tokens),
                 );
-                self.stream(&endpoint, &messages, &answer, cancel, &mut text).await
+                self.stream(&endpoint, &messages, &settings, &answer, cancel, &mut text).await
             }
         };
         let (status, error) = match end {
@@ -403,6 +410,7 @@ impl Chat {
         history: &[ChatMessage],
         question: &str,
         scope: SourceScope,
+        limits: RetrievalParams,
         cancel: &CancellationToken,
     ) -> Option<(Grounding, Vec<MessageSource>)> {
         if scope == SourceScope::Off {
@@ -418,7 +426,7 @@ impl Chat {
         };
         let found = tokio::select! {
             _ = cancel.cancelled() => return None,
-            found = self.inner.finder.find(scope, &query) => found,
+            found = self.inner.finder.find(scope, &query, limits) => found,
         };
         Some(match found {
             Ok(sources) if !sources.is_empty() => {
@@ -464,11 +472,11 @@ impl Chat {
         &self,
         endpoint: &LlmEndpoint,
         messages: &[WireMessage],
+        params: &Settings,
         answer: &ChatMessage,
         cancel: &CancellationToken,
         text: &mut String,
     ) -> Result<StreamEnd, String> {
-        let params = self.inner.params;
         let body = serde_json::json!({
             "messages": messages,
             "stream": true,
@@ -576,11 +584,19 @@ mod tests {
         finding: Mutex<Finding>,
         /// Every (scope, query) it was asked about.
         asked: Mutex<Vec<(SourceScope, String)>>,
+        /// The limits of the last search.
+        limits: Mutex<Option<RetrievalParams>>,
     }
 
     impl SourceFinder for FakeFinder {
-        fn find<'a>(&'a self, scope: SourceScope, query: &'a str) -> BoxFuture<'a, Result<Vec<Source>, String>> {
+        fn find<'a>(
+            &'a self,
+            scope: SourceScope,
+            query: &'a str,
+            params: RetrievalParams,
+        ) -> BoxFuture<'a, Result<Vec<Source>, String>> {
             self.asked.lock().unwrap().push((scope, query.to_owned()));
+            *self.limits.lock().unwrap() = Some(params);
             let finding = self.finding.lock().unwrap().clone();
             Box::pin(async move {
                 match finding {
@@ -608,6 +624,8 @@ mod tests {
         db: Arc<Db>,
         chat: Chat,
         finder: Arc<FakeFinder>,
+        /// What the settings source answers.
+        settings: Arc<Mutex<Settings>>,
         sources: Arc<Mutex<Vec<ChatSources>>>,
         deltas: Arc<Mutex<Vec<ChatDelta>>>,
         finished: Arc<Mutex<Vec<ChatMessage>>>,
@@ -636,7 +654,10 @@ mod tests {
             let finder = Arc::new(FakeFinder {
                 finding: Mutex::new(Finding::Found(Vec::new())),
                 asked: Mutex::new(Vec::new()),
+                limits: Mutex::new(None),
             });
+            let settings = Arc::new(Mutex::new(Settings::default()));
+            let current = settings.clone();
             let sources = Arc::new(Mutex::new(Vec::new()));
             let events = Arc::new(Mutex::new(Vec::new()));
             let (sources_sink, delta_sink, finished_sink) = (sources.clone(), deltas.clone(), finished.clone());
@@ -646,7 +667,7 @@ mod tests {
                 endpoint,
                 finder.clone(),
                 Handle::current(),
-                ChatParams::default(),
+                Arc::new(move || *current.lock().unwrap()),
                 move |found: &ChatSources| {
                     e1.lock().unwrap().push("sources");
                     sources_sink.lock().unwrap().push(found.clone());
@@ -666,6 +687,7 @@ mod tests {
                 db,
                 chat,
                 finder,
+                settings,
                 sources,
                 deltas,
                 finished,
@@ -1118,6 +1140,41 @@ mod tests {
         assert_eq!(answer.grounding, None, "it never got as far as knowing");
         assert!(f.model.requests().is_empty(), "the model was never asked");
         assert!(f.sources.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn each_answer_uses_the_settings_current_when_it_starts() {
+        let f = Fixture::new().await;
+        *f.settings.lock().unwrap() = Settings {
+            temperature: 0.2,
+            top_p: 0.8,
+            max_tokens: 300,
+            max_sources: 2,
+            ..Settings::default()
+        };
+        f.model.reply(Reply::words(&["Ok."]));
+        f.chat.send(None, "Question", SourceScope::Active).await.unwrap();
+        f.ended(1).await;
+
+        let body = &f.model.requests()[0].body;
+        assert_eq!(body["max_tokens"], 300);
+        assert!((body["temperature"].as_f64().unwrap() - 0.2).abs() < 1e-6);
+        assert!((body["top_p"].as_f64().unwrap() - 0.8).abs() < 1e-6);
+        let limits = f.finder.limits.lock().unwrap().unwrap();
+        assert_eq!(limits.max_articles, 2);
+    }
+
+    #[test]
+    fn sources_never_take_more_than_three_fifths_of_the_prompt() {
+        let roomy = retrieval_params(&Settings::default(), 8192);
+        assert_eq!(roomy.budget_chars, MAX_SOURCE_CHARS, "a large window gets the full allowance");
+        assert_eq!(roomy.max_articles, 5);
+
+        let small = Settings { context_size: 2048, max_tokens: 512, ..Settings::default() };
+        let tight = retrieval_params(&small, 2048);
+        let room = prompt::prompt_budget(2048, 512);
+        assert_eq!(tight.budget_chars, room * 3 / 5);
+        assert!(tight.budget_chars < MAX_SOURCE_CHARS);
     }
 
     #[test]

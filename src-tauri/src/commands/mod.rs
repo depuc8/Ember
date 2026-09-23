@@ -5,4 +5,5 @@
 pub mod chat;
 pub mod helpers;
 pub mod library;
+pub mod settings;
 pub mod viewer;

@@ -54,7 +54,7 @@ impl SourceScope {
     }
 }
 
-/// How much to look at. These become settings in a later milestone.
+/// How much the library may contribute to one answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetrievalParams {
     /// The most articles an answer can cite.
@@ -104,17 +104,22 @@ pub type KiwixBase = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub struct Retriever {
     http: reqwest::Client,
     kiwix: KiwixBase,
-    params: RetrievalParams,
 }
 
 impl Retriever {
-    pub fn new(http: reqwest::Client, kiwix: KiwixBase, params: RetrievalParams) -> Self {
-        Self { http, kiwix, params }
+    pub fn new(http: reqwest::Client, kiwix: KiwixBase) -> Self {
+        Self { http, kiwix }
     }
 
-    /// Find sources for `query` in `books`. An empty result means nothing
-    /// relevant was found; `Err` means the library could not be searched.
-    pub async fn retrieve(&self, books: &[Book], query: &str) -> Result<Vec<Source>, String> {
+    /// Find sources for `query` in `books`, within `params`. An empty result
+    /// means nothing relevant was found; `Err` that the library could not be
+    /// searched.
+    pub async fn retrieve_with(
+        &self,
+        books: &[Book],
+        query: &str,
+        params: RetrievalParams,
+    ) -> Result<Vec<Source>, String> {
         if books.is_empty() {
             return Ok(Vec::new());
         }
@@ -127,7 +132,7 @@ impl Retriever {
 
         // 1. Search every archive at once. Each gets the same share of the
         // articles fetched, and scoring decides between them afterwards.
-        let per_book = per_book_share(self.params.max_articles, books.len());
+        let per_book = per_book_share(params.max_articles, books.len());
         let mut searches = JoinSet::new();
         for (index, book) in books.iter().enumerate() {
             let (http, base, book, words) = (self.http.clone(), base.clone(), book.clone(), words.clone());
@@ -181,7 +186,7 @@ impl Retriever {
 
         // 3. Keep the paragraphs that answer best.
         let scored = score::score(&candidates, &terms);
-        let chosen = score::select(&candidates, scored, self.params.budget_chars, self.params.max_articles);
+        let chosen = score::select(&candidates, scored, params.budget_chars, params.max_articles);
         Ok(chosen
             .into_iter()
             .enumerate()

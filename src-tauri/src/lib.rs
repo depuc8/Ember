@@ -9,6 +9,7 @@ mod libraries;
 mod opds;
 mod paths;
 mod retrieval;
+mod settings;
 mod supervisor;
 mod timeutil;
 mod viewer;
@@ -21,7 +22,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use catalog::Catalog;
 use chat::finder::LibraryFinder;
-use chat::{Chat, ChatDelta, ChatParams, ChatSources};
+use chat::{Chat, ChatDelta, ChatSources};
 use db::{ChatMessage, Db};
 use downloads::engine::RetryPolicy;
 use downloads::{DownloadInfo, Downloads};
@@ -29,7 +30,8 @@ use error::{AppError, AppResult};
 use helpers::Helpers;
 use libraries::Libraries;
 use paths::AppPaths;
-use retrieval::{RetrievalParams, Retriever};
+use retrieval::Retriever;
+use settings::Settings;
 use supervisor::{ServiceId, ServiceState, ServiceStatus};
 use viewer::ViewerProxy;
 
@@ -124,6 +126,9 @@ pub fn run() {
             commands::chat::set_chat_sources,
             commands::chat::stop_chat,
             commands::chat::delete_conversation,
+            commands::settings::get_settings,
+            commands::settings::save_settings,
+            commands::settings::select_model,
         ])
         .setup(|app| {
             match init(app) {
@@ -259,7 +264,6 @@ fn init(app: &App) -> AppResult<Backend> {
                 .filter(|_| status.state == ServiceState::Ready)
                 .map(|port| format!("http://127.0.0.1:{port}"))
         }),
-        RetrievalParams::default(),
     );
     let finder = Arc::new(LibraryFinder {
         retriever,
@@ -274,7 +278,10 @@ fn init(app: &App) -> AppResult<Backend> {
         Arc::new(move || model.llm_endpoint()),
         finder,
         runtime.clone(),
-        ChatParams::default(),
+        {
+            let db = db.clone();
+            Arc::new(move || Settings::load(&db).unwrap_or_default())
+        },
         move |sources: &ChatSources| {
             let _ = sources_handle.emit(CHAT_SOURCES_EVENT, sources);
         },

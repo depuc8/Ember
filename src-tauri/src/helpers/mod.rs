@@ -6,7 +6,8 @@ pub mod llama;
 pub mod setup;
 
 use std::net::{Ipv4Addr, TcpListener};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,6 +16,7 @@ use tokio::runtime::Handle;
 use crate::db::{keys, Db};
 use crate::error::{AppError, AppResult};
 use crate::paths::AppPaths;
+use crate::settings::Settings;
 use crate::supervisor::{Launcher, LogLine, ServiceId, ServiceStatus, Supervisor};
 use kiwix::KiwixLauncher;
 use llama::LlamaLauncher;
@@ -30,6 +32,8 @@ pub struct Helpers {
     /// Made up afresh on every run and required by llama-server on every
     /// request, so that only Ember can use the model.
     llm_api_key: String,
+    /// The context window llama-server was last launched with.
+    llm_context: AtomicU32,
 }
 
 /// Where the language model answers, and the key it requires.
@@ -63,6 +67,7 @@ impl Helpers {
             ),
             llm: Supervisor::new(ServiceId::Llm, runtime, Box::new(on_status)),
             llm_api_key: random_key()?,
+            llm_context: AtomicU32::new(Settings::default().context_size),
             paths,
             db,
             http,
@@ -94,8 +99,26 @@ impl Helpers {
         Some(LlmEndpoint {
             base_url: format!("http://127.0.0.1:{port}"),
             api_key: self.llm_api_key.clone(),
-            context_size: llama::DEFAULT_CONTEXT_SIZE,
+            context_size: self.llm_context.load(Ordering::Relaxed),
         })
+    }
+
+    /// The `.gguf` models in the models folder, sorted by name.
+    pub fn model_files(&self) -> Vec<PathBuf> {
+        setup::list_models(&self.paths.models_dir())
+    }
+
+    /// The model llama-server loads, if one can be found.
+    pub fn current_model(&self) -> AppResult<Option<PathBuf>> {
+        Ok(self.resolve(SetupItemId::Model)?.ok())
+    }
+
+    /// Use one of the models in the models folder.
+    pub fn select_model(&self, path: &Path) -> AppResult<()> {
+        if !self.model_files().iter().any(|model| model == path) {
+            return Err(AppError::msg("That model is not in the models folder."));
+        }
+        self.set_custom_path(SetupItemId::Model, Some(&path.display().to_string()))
     }
 
     /// The archives kiwix-serve should be serving: every library that has
@@ -244,14 +267,18 @@ impl Helpers {
                 let model = self.resolve(SetupItemId::Model)?;
                 match (binary, model) {
                     (Err(problem), _) | (_, Err(problem)) => Err(problem),
-                    (Ok(binary), Ok(model)) => Ok(Arc::new(LlamaLauncher {
-                        binary,
-                        model,
-                        port: free_port()?,
-                        context_size: llama::DEFAULT_CONTEXT_SIZE,
-                        api_key: self.llm_api_key.clone(),
-                        http: self.http.clone(),
-                    }) as Arc<dyn Launcher>),
+                    (Ok(binary), Ok(model)) => {
+                        let context_size = Settings::load(&self.db)?.context_size;
+                        self.llm_context.store(context_size, Ordering::Relaxed);
+                        Ok(Arc::new(LlamaLauncher {
+                            binary,
+                            model,
+                            port: free_port()?,
+                            context_size,
+                            api_key: self.llm_api_key.clone(),
+                            http: self.http.clone(),
+                        }) as Arc<dyn Launcher>)
+                    }
                 }
             }
         })
@@ -453,6 +480,24 @@ mod tests {
         let llm = &helpers.statuses()[1];
         assert_eq!(llm.state, ServiceState::NotInstalled);
         assert!(llm.message.as_deref().unwrap().starts_with("No .gguf model"), "{llm:?}");
+    }
+
+    #[tokio::test]
+    async fn a_model_can_only_be_selected_from_the_models_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let helpers = helpers(dir.path());
+        let (a, b) = (dir.path().join("models/a.gguf"), dir.path().join("models/b.gguf"));
+        install(&a);
+        install(&b);
+        assert_eq!(helpers.model_files(), [a.clone(), b.clone()]);
+        assert_eq!(helpers.current_model().unwrap(), Some(a.clone()), "the first one by default");
+
+        helpers.select_model(&b).unwrap();
+        assert_eq!(helpers.current_model().unwrap(), Some(b));
+
+        let elsewhere = dir.path().join("elsewhere.gguf");
+        install(&elsewhere);
+        assert!(helpers.select_model(&elsewhere).is_err());
     }
 
     #[test]
