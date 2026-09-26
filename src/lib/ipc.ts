@@ -261,6 +261,36 @@ export interface ChatState {
   scope: SourceScope;
 }
 
+/** Settings that tune the model and retrieval. */
+export interface Settings {
+  /** The model's context window, in tokens. Changing it restarts the model. */
+  context_size: number;
+  temperature: number;
+  top_p: number;
+  /** The longest an answer may be, in tokens; at most half the context. */
+  max_tokens: number;
+  /** The most articles an answer may draw on. */
+  max_sources: number;
+}
+
+export interface ModelFile {
+  path: string;
+  file_name: string;
+  size_bytes: number | null;
+}
+
+export interface SettingsView {
+  settings: Settings;
+  defaults: Settings;
+  context_sizes: number[];
+  /** The `.gguf` files in the models folder. */
+  models: ModelFile[];
+  /** The model in use, if one can be found; it may be outside the folder. */
+  model: ModelFile | null;
+  models_dir: string;
+  setup: SetupReport;
+}
+
 /** False when the UI is opened in a plain browser, where there is no backend. */
 export const hasBackend = isTauri;
 
@@ -338,6 +368,11 @@ export const ipc = {
   setChatSources: (scope: SourceScope) => invoke<void>("set_chat_sources", { scope }),
   stopChat: (conversationId: string) => invoke<void>("stop_chat", { conversationId }),
   deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
+
+  getSettings: () => invoke<SettingsView>("get_settings"),
+  /** Restarts a running model only if its context size changed. */
+  saveSettings: (settings: Settings) => invoke<SettingsView>("save_settings", { settings }),
+  selectModel: (path: string) => invoke<SettingsView>("select_model", { path }),
 
   onChatSources: (handler: (sources: ChatSources) => void): Promise<UnlistenFn> =>
     listen<ChatSources>("chat:sources", (event) => handler(event.payload)),

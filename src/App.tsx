@@ -3,11 +3,13 @@ import { Header } from "./components/layout/Header";
 import { StatusBar } from "./components/layout/StatusBar";
 import { Workspace } from "./components/layout/Workspace";
 import { SetupScreen } from "./components/setup/SetupScreen";
+import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { LogDrawer } from "./components/status/LogDrawer";
 import { hasBackend, ipc } from "./lib/ipc";
 import { useDownloadsStore } from "./store/downloads";
 import { useLibrariesStore } from "./store/libraries";
 import { useServicesStore } from "./store/services";
+import { useSettingsStore } from "./store/settings";
 import { useSetupStore } from "./store/setup";
 import { useUiStore } from "./store/ui";
 
@@ -35,6 +37,7 @@ export default function App() {
   const loadSetup = useSetupStore((s) => s.load);
   const setupOpen = useSetupStore((s) => s.open);
   const logDrawer = useUiStore((s) => s.logDrawer);
+  const settingsOpen = useSettingsStore((s) => s.open);
 
   // The window starts hidden; reveal it once this first render is on screen.
   useEffect(() => {
@@ -56,6 +59,7 @@ export default function App() {
       {setupOpen ? <SetupScreen /> : <Workspace />}
       {logDrawer && <LogDrawer service={logDrawer} />}
       <StatusBar />
+      {settingsOpen && <SettingsDialog />}
     </div>
   );
 }
