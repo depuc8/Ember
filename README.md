@@ -1,9 +1,38 @@
-# Ember
+<p align="center">
+  <img src="public/ember-icon.svg" width="96" height="96" alt="Ember logo: an orange flame on a dark rounded square">
+</p>
 
-A desktop app that reads offline knowledge archives (Kiwix `.zim` files such as
-Wikipedia, Project Gutenberg or Stack Exchange) and answers questions about them
-with a local LLM. Everything runs on your machine; every answer cites the
-articles it used.
+<h1 align="center">Ember</h1>
+
+<p align="center">
+  <strong>Your offline library, with answers that show their sources.</strong>
+</p>
+
+Ember is a desktop app for reading offline knowledge archives (Kiwix `.zim`
+files such as Wikipedia, Project Gutenberg or Stack Exchange) and asking
+questions about them. A local language model answers from the articles in your
+library and cites each one it used, so you can click straight through and check.
+Nothing leaves your computer: no accounts, no cloud, no internet needed once
+your archives and model are in place.
+
+## Features
+
+- **Library:** add `.zim` files from disk, or browse the Kiwix catalog and
+  download with pause, resume and checksum verification. Titles, languages,
+  article counts and full-text support are read from the archives themselves.
+- **Reader:** tabs, back and forward, bookmarks, history, title suggestions
+  and full-text search in the address bar, a dark mode that respects pages'
+  own dark designs, and a built-in PDF viewer.
+- **Chat with citations:** answers stream in as Markdown. Before answering,
+  Ember searches the active library (or all of them), picks the paragraphs
+  that best match the question, and has the model cite them as `[1]`, `[2]`.
+  Each answer lists its sources as cards that open the article.
+- **Private by design:** the archive server and the model run as local helper
+  programs on `127.0.0.1`; the model requires a key that changes every run, so
+  no other program or web page can use it. Links to the internet only open in
+  your browser after you confirm.
+- **Honest about what it knows:** when the library has nothing relevant, the
+  answer says it comes from the model's own knowledge.
 
 ## Stack
 
