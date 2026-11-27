@@ -124,9 +124,11 @@ Other useful commands:
 | ------------------- | ------------------------------------------ |
 | `npm run dev`       | Frontend only, in a browser on port 1420   |
 | `npm run typecheck` | Type-check the frontend                    |
+| `npm test`          | Run the frontend unit tests (Vitest)       |
 | `npm run build`     | Type-check and build the frontend          |
 | `npm run tauri build` | Build the desktop app and its installers |
 | `cargo test` (in `src-tauri/`) | Run the Rust unit tests           |
+| `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` (in `src-tauri/`) | Formatting and lints, as CI checks them |
 
 ## Settings
 
@@ -165,7 +167,29 @@ installs for the current user. If the WebView2 runtime is missing (it ships
 with Windows 11 and current Windows 10), the installer downloads it, which
 needs an internet connection once.
 
-**On GitHub**, `.github/workflows/build.yml` runs the type check and the Rust
-tests on Linux and Windows and builds all three installers on every push to
-`main`, on tags starting with `v`, and on pull requests. The installers are
+**On GitHub**, `.github/workflows/build.yml` runs the type check, the
+frontend and Rust tests, `rustfmt` and Clippy, and builds all three
+installers on every push to `main` and on pull requests. The installers are
 attached to each run.
+
+### Releasing
+
+1. Set the same version in `package.json` and `src-tauri/Cargo.toml`, run
+   `cargo check` in `src-tauri/` so `Cargo.lock` follows, and commit.
+2. Tag that commit and push the tag, e.g. `git tag v0.2.0 && git push origin v0.2.0`.
+3. `.github/workflows/release.yml` checks the tag matches both versions,
+   runs the tests, builds the installers and attaches them to a **draft**
+   GitHub Release. Review it, write the notes and publish it. A tag with a
+   `-` in it (`v0.2.0-beta.1`) is marked as a pre-release.
+
+## Troubleshooting
+
+Ember keeps a log of what went wrong (background failures, panics and
+errors in the interface) in `ember.log`: in
+`~/.local/share/io.ember.app/logs/` on Linux and
+`%LOCALAPPDATA%\io.ember.app\logs\` on Windows. **Settings → Open log
+folder** opens it. The output of the helper programs is in the log drawer,
+opened from their status badges at the bottom of the window.
+
+Only one copy of Ember runs at a time; launching it again brings the open
+window forward.

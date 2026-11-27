@@ -1,17 +1,21 @@
 # Checks and builds Ember's installers on Linux and Windows.
 #
-# Runs the type check and the Rust tests on both systems (the Windows run is
-# the only place the Windows-specific code is compiled), then builds the
-# AppImage and rpm on Linux and the NSIS installer on Windows. The installers
-# are attached to the run as artifacts.
+# Runs the type check, the frontend tests and the Rust tests on both systems
+# (the Windows run is the only place the Windows-specific code is compiled),
+# plus formatting and Clippy on Linux, then builds the AppImage and rpm on
+# Linux and the NSIS installer on Windows. The installers are attached to the
+# run as artifacts. Tagged releases are built by release.yml.
 name: Build
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -47,6 +51,8 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -57,6 +63,19 @@ jobs:
 
       - name: Type-check the frontend
         run: npm run typecheck
+
+      - name: Run the frontend tests
+        run: npm test
+
+      - name: Check Rust formatting
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Run the Rust tests
         working-directory: src-tauri
