@@ -6,6 +6,7 @@ mod downloads;
 mod error;
 mod helpers;
 mod libraries;
+mod logging;
 mod opds;
 mod paths;
 mod retrieval;
@@ -78,11 +79,25 @@ struct Backend {
 }
 
 pub fn run() {
+    logging::log_panics();
     let app = tauri::Builder::default()
+        // First, so a second launch hands over before anything else starts:
+        // two copies would share the database and run two sets of helpers.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            log::info!("Ember was launched again; showing the open window");
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(logging::plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             frontend_ready,
+            commands::diagnostics::report_ui_error,
+            commands::diagnostics::open_log_folder,
             commands::helpers::service_statuses,
             commands::helpers::service_logs,
             commands::helpers::start_service,
@@ -145,7 +160,7 @@ pub fn run() {
                     // not wait for them.
                     tauri::async_runtime::spawn(async move {
                         if let Err(error) = helpers.sync().await {
-                            eprintln!("ember: could not start the helpers: {error}");
+                            log::error!("could not start the helpers: {error}");
                         }
                     });
                     // The window is created hidden and shown by the UI once
@@ -184,6 +199,12 @@ pub fn run() {
 
 /// Everything the backend needs before the window is shown.
 fn init(app: &App) -> AppResult<Backend> {
+    log::info!(
+        "Ember {} starting on {} {}",
+        app.package_info().version,
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     let data_dir = app
         .path()
         .app_data_dir()
@@ -193,8 +214,8 @@ fn init(app: &App) -> AppResult<Backend> {
 
     let opened = Db::open(&paths.db_path())?;
     if let Some(backup) = &opened.backed_up_to {
-        eprintln!(
-            "ember: {} was not an Ember database and was moved to {}",
+        log::warn!(
+            "{} was not an Ember database and was moved to {}",
             paths.db_path().display(),
             backup.display()
         );
@@ -233,7 +254,7 @@ fn init(app: &App) -> AppResult<Backend> {
         while let Some(status) = status_receiver.recv().await {
             if status.service == ServiceId::Kiwix && status.state == ServiceState::Ready {
                 if let Err(error) = reader.refresh_metadata().await {
-                    eprintln!("ember: could not read library metadata: {error}");
+                    log::warn!("could not read library metadata: {error}");
                 }
             }
         }
@@ -326,7 +347,7 @@ fn init(app: &App) -> AppResult<Backend> {
 /// Tell the user why Ember cannot start, then quit. The main window stays
 /// hidden: without a backend it could only show errors.
 fn fail_to_start(app: &App, error: &AppError) {
-    eprintln!("ember: failed to start: {error}");
+    log::error!("failed to start: {error}");
     let handle = app.handle().clone();
     app.dialog()
         .message(format!("Ember could not start.\n\n{error}"))

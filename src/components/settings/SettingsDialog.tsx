@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
 import clsx from "clsx";
 import { formatBytes } from "../../lib/format";
-import type { SetupItem } from "../../lib/ipc";
+import { ipc, type SetupItem } from "../../lib/ipc";
 import { maxAnswerFor, useSettingsStore } from "../../store/settings";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
@@ -171,6 +171,17 @@ export function SettingsDialog() {
               .map((item) => (
                 <HelperRow key={item.id} item={item} />
               ))}
+          </Section>
+
+          <Section title="Troubleshooting">
+            <Field
+              label="Ember's log"
+              hint="What Ember noticed going wrong, kept between runs. Attach it to a bug report."
+            >
+              <Button size="sm" onClick={() => void ipc.openLogFolder().catch(() => {})}>
+                Open log folder
+              </Button>
+            </Field>
           </Section>
         </div>
       )}

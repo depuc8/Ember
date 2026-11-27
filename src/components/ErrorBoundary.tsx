@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { reportError } from "../lib/reportError";
 import { Button } from "./ui/Button";
 
 interface Props {
@@ -26,7 +27,10 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error(`ember: ${this.props.name ?? "the UI"} failed to draw`, error, info.componentStack);
+    reportError(`${this.props.name ?? "The UI"} failed to draw: ${error.message}`, [
+      error.stack,
+      info.componentStack,
+    ]);
   }
 
   render() {

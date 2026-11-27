@@ -307,6 +307,10 @@ export function errorMessage(error: unknown): string {
 export const ipc = {
   /** Tell the backend the UI has drawn itself, so the window can be shown. */
   frontendReady: () => invoke<void>("frontend_ready"),
+  /** Write an error the UI caught to Ember's log file. */
+  reportUiError: (message: string, detail?: string) =>
+    invoke<void>("report_ui_error", { message, detail: detail ?? null }),
+  openLogFolder: () => invoke<void>("open_log_folder"),
 
   serviceStatuses: () => invoke<ServiceStatus[]>("service_statuses"),
   serviceLogs: (service: ServiceId, after: number) =>

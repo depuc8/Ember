@@ -327,7 +327,7 @@ impl Downloads {
             }
         };
         if let Err(error) = recorded {
-            eprintln!("ember: could not record the result of download {id}: {error}");
+            log::error!("could not record the result of download {id}: {error}");
         }
         (self.inner.on_change)();
     }

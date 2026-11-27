@@ -366,7 +366,7 @@ impl Chat {
             None => Ok(StreamEnd::Cancelled),
             Some((grounding, sources)) => {
                 if let Err(e) = self.inner.db.set_grounding(answer.id, grounding, &sources) {
-                    eprintln!("ember: could not save an answer's sources: {e}");
+                    log::error!("could not save an answer's sources: {e}");
                 }
                 (self.inner.on_sources)(&ChatSources {
                     conversation_id: answer.conversation_id.clone(),
@@ -397,7 +397,7 @@ impl Chat {
 
         let db = &self.inner.db;
         if let Err(e) = db.update_message(answer.id, &text, status, error.as_deref()) {
-            eprintln!("ember: could not save an answer: {e}");
+            log::error!("could not save an answer: {e}");
         }
         // Unregister only if this is still the registered answer. One that
         // was stopped has already been taken out by whoever stopped it.
@@ -454,7 +454,7 @@ impl Chat {
             ),
             Ok(_) => (Grounding::NoneFound, Vec::new()),
             Err(error) => {
-                eprintln!("ember: the library could not be searched: {error}");
+                log::warn!("the library could not be searched: {error}");
                 (Grounding::Unavailable, Vec::new())
             }
         })

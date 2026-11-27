@@ -3,6 +3,7 @@
 //! itself is granted no file-system or shell access.
 
 pub mod chat;
+pub mod diagnostics;
 pub mod helpers;
 pub mod library;
 pub mod settings;
