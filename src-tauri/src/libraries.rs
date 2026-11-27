@@ -673,7 +673,11 @@ mod tests {
 
         let error = f.libraries.remove(&id, true).await.unwrap_err();
         assert!(error.to_string().contains("only deletes"), "{error}");
-        assert_eq!(f.ids(), [id.clone()], "a refused delete removes nothing");
+        assert_eq!(
+            f.ids(),
+            std::slice::from_ref(&id),
+            "a refused delete removes nothing"
+        );
 
         f.libraries.remove(&id, false).await.unwrap();
         assert!(f.ids().is_empty());

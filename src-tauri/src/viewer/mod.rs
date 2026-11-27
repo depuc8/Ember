@@ -434,10 +434,14 @@ mod tests {
 
     const ARTICLE: &str = "<html><head><title>Mati</title></head><body>water</body></html>";
 
+    /// A request kiwix-serve got: path and query, `Range`, and whether it
+    /// asked for compression.
+    type SeenRequest = (String, Option<String>, bool);
+
     /// A stand-in for kiwix-serve that records the requests it gets.
     struct FakeKiwix {
         port: u16,
-        seen: Arc<Mutex<Vec<(String, Option<String>, bool)>>>,
+        seen: Arc<Mutex<Vec<SeenRequest>>>,
         accepting: tokio::task::JoinHandle<()>,
     }
 
@@ -474,10 +478,7 @@ mod tests {
             }
         }
 
-        fn answer(
-            log: &Mutex<Vec<(String, Option<String>, bool)>>,
-            request: Request<Incoming>,
-        ) -> Response<Body> {
+        fn answer(log: &Mutex<Vec<SeenRequest>>, request: Request<Incoming>) -> Response<Body> {
             let range = request
                 .headers()
                 .get(header::RANGE)
