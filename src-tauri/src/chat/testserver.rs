@@ -171,10 +171,13 @@ async fn serve(mut stream: TcpStream, state: Arc<State>) {
     let header = |name: &str| {
         head.lines().find_map(|line| {
             let (key, value) = line.split_once(':')?;
-            key.eq_ignore_ascii_case(name).then(|| value.trim().to_owned())
+            key.eq_ignore_ascii_case(name)
+                .then(|| value.trim().to_owned())
         })
     };
-    let length: usize = header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let length: usize = header("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     while received.len() < head_end + length {
         match stream.read(&mut buffer).await {
             Ok(0) | Err(_) => return,
@@ -219,7 +222,10 @@ async fn serve(mut stream: TcpStream, state: Arc<State>) {
     if stream.write_all(head.as_bytes()).await.is_err() {
         return;
     }
-    let first = chunk(serde_json::json!({ "role": "assistant", "content": null }), None);
+    let first = chunk(
+        serde_json::json!({ "role": "assistant", "content": null }),
+        None,
+    );
     let _ = stream.write_all(first.as_bytes()).await;
     for word in &reply.words {
         let piece = chunk(serde_json::json!({ "content": word }), None);

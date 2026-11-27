@@ -158,8 +158,10 @@ impl Catalog {
                 .push(leaf);
             url
         };
-        let (languages, categories) =
-            tokio::try_join!(self.fetch(join("languages")), self.fetch(join("categories")))?;
+        let (languages, categories) = tokio::try_join!(
+            self.fetch(join("languages")),
+            self.fetch(join("categories"))
+        )?;
 
         Ok(CatalogFilters {
             languages: languages
@@ -262,7 +264,11 @@ fn direct_download(href: &str) -> Option<(String, String)> {
     if host != "kiwix.org" && !host.ends_with(".kiwix.org") {
         return None;
     }
-    let path = url.path().strip_suffix(".meta4").unwrap_or(url.path()).to_owned();
+    let path = url
+        .path()
+        .strip_suffix(".meta4")
+        .unwrap_or(url.path())
+        .to_owned();
     url.set_path(&path);
     url.set_query(None);
     url.set_fragment(None);
@@ -281,7 +287,12 @@ fn direct_download(href: &str) -> Option<(String, String)> {
 mod tests {
     use super::*;
 
-    fn query(text: &str, language: Option<&str>, category: Option<&str>, start: u64) -> CatalogQuery {
+    fn query(
+        text: &str,
+        language: Option<&str>,
+        category: Option<&str>,
+        start: u64,
+    ) -> CatalogQuery {
         CatalogQuery {
             text: text.to_owned(),
             language: language.map(str::to_owned),
@@ -309,15 +320,20 @@ mod tests {
     #[test]
     fn turns_a_metalink_into_the_file_url_and_name() {
         assert_eq!(
-            direct_download("https://lb.download.kiwix.org/zim/wikipedia/wikipedia_en_100_2026-08.zim.meta4"),
+            direct_download(
+                "https://lb.download.kiwix.org/zim/wikipedia/wikipedia_en_100_2026-08.zim.meta4"
+            ),
             Some((
-                "https://lb.download.kiwix.org/zim/wikipedia/wikipedia_en_100_2026-08.zim".to_owned(),
+                "https://lb.download.kiwix.org/zim/wikipedia/wikipedia_en_100_2026-08.zim"
+                    .to_owned(),
                 "wikipedia_en_100_2026-08.zim".to_owned()
             ))
         );
         // Already direct.
         assert_eq!(
-            direct_download("https://download.kiwix.org/zim/other/a.b_c-d.zim").unwrap().1,
+            direct_download("https://download.kiwix.org/zim/other/a.b_c-d.zim")
+                .unwrap()
+                .1,
             "a.b_c-d.zim"
         );
     }

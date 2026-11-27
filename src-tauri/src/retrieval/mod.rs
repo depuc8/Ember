@@ -135,8 +135,10 @@ impl Retriever {
         let per_book = per_book_share(params.max_articles, books.len());
         let mut searches = JoinSet::new();
         for (index, book) in books.iter().enumerate() {
-            let (http, base, book, words) = (self.http.clone(), base.clone(), book.clone(), words.clone());
-            searches.spawn(async move { (index, find(&http, &base, &book, &words, per_book).await) });
+            let (http, base, book, words) =
+                (self.http.clone(), base.clone(), book.clone(), words.clone());
+            searches
+                .spawn(async move { (index, find(&http, &base, &book, &words, per_book).await) });
         }
         let mut found: Vec<Vec<Hit>> = vec![Vec::new(); books.len()];
         while let Some(result) = searches.join_next().await {
@@ -178,7 +180,11 @@ impl Retriever {
             candidates.push(Candidate {
                 // The search's title is the article's; the page's <title>
                 // can carry the site's name.
-                title: if hit.title.is_empty() { text.title } else { hit.title.clone() },
+                title: if hit.title.is_empty() {
+                    text.title
+                } else {
+                    hit.title.clone()
+                },
                 paragraphs: text.paragraphs,
             });
             origins.push((*index, hit.path.clone()));
@@ -186,7 +192,12 @@ impl Retriever {
 
         // 3. Keep the paragraphs that answer best.
         let scored = score::score(&candidates, &terms);
-        let chosen = score::select(&candidates, scored, params.budget_chars, params.max_articles);
+        let chosen = score::select(
+            &candidates,
+            scored,
+            params.budget_chars,
+            params.max_articles,
+        );
         Ok(chosen
             .into_iter()
             .enumerate()
@@ -219,7 +230,13 @@ fn per_book_share(max_articles: usize, books: usize) -> usize {
 }
 
 /// The articles of one archive that best match `words`, best first.
-async fn find(http: &reqwest::Client, base: &str, book: &Book, words: &[String], count: usize) -> Vec<Hit> {
+async fn find(
+    http: &reqwest::Client,
+    base: &str,
+    book: &Book,
+    words: &[String],
+    count: usize,
+) -> Vec<Hit> {
     let mut hits = Vec::new();
     let mut seen = HashSet::new();
     let mut add = |found: Vec<Hit>, hits: &mut Vec<Hit>| {
@@ -232,26 +249,44 @@ async fn find(http: &reqwest::Client, base: &str, book: &Book, words: &[String],
 
     if book.has_fulltext_index != Some(false) {
         let words: Vec<String> = words.iter().take(6).cloned().collect();
-        add(search(http, base, &book.book_name, &words, count).await, &mut hits);
+        add(
+            search(http, base, &book.book_name, &words, count).await,
+            &mut hits,
+        );
 
         // Every word at once found too little: look for each word on its own
         // and favour articles found by more of them.
         if hits.len() < count && words.len() > 1 {
             let mut by_word: Vec<Vec<Hit>> = Vec::new();
             for word in words.iter().take(4) {
-                by_word.push(search(http, base, &book.book_name, std::slice::from_ref(word), count).await);
+                by_word.push(
+                    search(
+                        http,
+                        base,
+                        &book.book_name,
+                        std::slice::from_ref(word),
+                        count,
+                    )
+                    .await,
+                );
             }
             add(merge_by_agreement(&by_word), &mut hits);
         }
     }
 
     if hits.is_empty() {
-        add(suggest(http, base, &book.book_name, &words.join(" "), count).await, &mut hits);
+        add(
+            suggest(http, base, &book.book_name, &words.join(" "), count).await,
+            &mut hits,
+        );
         for word in words.iter().take(4) {
             if hits.len() >= count {
                 break;
             }
-            add(suggest(http, base, &book.book_name, word, count).await, &mut hits);
+            add(
+                suggest(http, base, &book.book_name, word, count).await,
+                &mut hits,
+            );
         }
     }
     hits.truncate(count);
@@ -264,7 +299,10 @@ fn merge_by_agreement(lists: &[Vec<Hit>]) -> Vec<Hit> {
     let mut entries: Vec<(Hit, usize, usize)> = Vec::new(); // hit, lists found in, best rank
     for list in lists {
         for (rank, hit) in list.iter().enumerate() {
-            match entries.iter_mut().find(|(known, _, _)| known.path == hit.path) {
+            match entries
+                .iter_mut()
+                .find(|(known, _, _)| known.path == hit.path)
+            {
                 Some(entry) => {
                     entry.1 += 1;
                     entry.2 = entry.2.min(rank);
@@ -277,7 +315,13 @@ fn merge_by_agreement(lists: &[Vec<Hit>]) -> Vec<Hit> {
     entries.into_iter().map(|(hit, _, _)| hit).collect()
 }
 
-async fn search(http: &reqwest::Client, base: &str, book: &str, words: &[String], count: usize) -> Vec<Hit> {
+async fn search(
+    http: &reqwest::Client,
+    base: &str,
+    book: &str,
+    words: &[String],
+    count: usize,
+) -> Vec<Hit> {
     let url = kiwix::search_url(base, book, words, count);
     match get_text(http, url.as_str()).await {
         Some(xml) => kiwix::parse_search(&xml, book).unwrap_or_default(),
@@ -285,7 +329,13 @@ async fn search(http: &reqwest::Client, base: &str, book: &str, words: &[String]
     }
 }
 
-async fn suggest(http: &reqwest::Client, base: &str, book: &str, term: &str, count: usize) -> Vec<Hit> {
+async fn suggest(
+    http: &reqwest::Client,
+    base: &str,
+    book: &str,
+    term: &str,
+    count: usize,
+) -> Vec<Hit> {
     let url = kiwix::suggest_url(base, book, term, count);
     match get_text(http, url.as_str()).await {
         Some(json) => kiwix::parse_suggest(&json).unwrap_or_default(),
@@ -312,7 +362,9 @@ async fn fetch_text(http: &reqwest::Client, url: &str) -> Option<extract::Articl
     }
     let html = response.text().await.ok()?;
     // Parsing is CPU work; keep it off the async threads.
-    tokio::task::spawn_blocking(move || extract::extract(&html)).await.ok()
+    tokio::task::spawn_blocking(move || extract::extract(&html))
+        .await
+        .ok()
 }
 
 #[cfg(test)]

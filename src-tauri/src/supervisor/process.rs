@@ -81,11 +81,7 @@ pub fn spawn(spec: &CommandSpec, logs: Arc<LogBuffer>) -> Result<Box<dyn Process
     Ok(Box::new(ChildProcess { child }))
 }
 
-async fn forward_lines(
-    reader: impl AsyncRead + Unpin,
-    stream: LogStream,
-    logs: Arc<LogBuffer>,
-) {
+async fn forward_lines(reader: impl AsyncRead + Unpin, stream: LogStream, logs: Arc<LogBuffer>) {
     let mut reader = BufReader::new(reader);
     let mut buffer = Vec::new();
     // Read raw bytes: helper output is not guaranteed to be valid UTF-8.
@@ -146,7 +142,12 @@ mod tests {
     fn display_quotes_arguments_with_spaces() {
         let spec = CommandSpec {
             program: PathBuf::from("/opt/bin/llama-server"),
-            args: vec!["-m".into(), "/models/my model.gguf".into(), "--port".into(), "8080".into()],
+            args: vec![
+                "-m".into(),
+                "/models/my model.gguf".into(),
+                "--port".into(),
+                "8080".into(),
+            ],
             env: vec![("LLAMA_API_KEY".to_owned(), "secret".to_owned())],
         };
         let shown = spec.display();
@@ -163,7 +164,10 @@ mod tests {
         let logs = Arc::new(LogBuffer::new(100));
         let spec = CommandSpec {
             program: PathBuf::from("/bin/sh"),
-            args: vec!["-c".into(), "echo out; echo $EMBER_TEST_VALUE 1>&2; exit 3".into()],
+            args: vec![
+                "-c".into(),
+                "echo out; echo $EMBER_TEST_VALUE 1>&2; exit 3".into(),
+            ],
             env: vec![("EMBER_TEST_VALUE".to_owned(), "err".to_owned())],
         };
         let mut process = spawn(&spec, logs.clone()).expect("sh runs");
@@ -215,7 +219,10 @@ mod tests {
             env: Vec::new(),
         };
         let error = spawn(&spec, logs).err().expect("spawn fails");
-        assert!(error.contains("/definitely/not/here/kiwix-serve"), "{error}");
+        assert!(
+            error.contains("/definitely/not/here/kiwix-serve"),
+            "{error}"
+        );
         assert!(error.contains("could not be run"), "{error}");
     }
 }

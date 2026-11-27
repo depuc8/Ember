@@ -63,7 +63,10 @@ impl Launcher for LlamaLauncher {
     }
 
     fn key(&self) -> String {
-        format!("{:?} {:?} ctx={}", self.binary, self.model, self.context_size)
+        format!(
+            "{:?} {:?} ctx={}",
+            self.binary, self.model, self.context_size
+        )
     }
 
     fn port(&self) -> Option<u16> {

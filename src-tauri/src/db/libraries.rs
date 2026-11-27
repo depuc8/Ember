@@ -244,7 +244,8 @@ mod tests {
     #[test]
     fn a_new_library_has_no_metadata_until_it_is_reported() {
         let db = Db::open_in_memory();
-        db.insert_library("id-1", "/z/a.zim", LibrarySource::File).unwrap();
+        db.insert_library("id-1", "/z/a.zim", LibrarySource::File)
+            .unwrap();
 
         let row = db.library("id-1").unwrap().unwrap();
         assert_eq!(row.path, "/z/a.zim");
@@ -263,8 +264,10 @@ mod tests {
     #[test]
     fn metadata_round_trips_and_clears_an_earlier_error() {
         let db = Db::open_in_memory();
-        db.insert_library("id-1", "/z/a.zim", LibrarySource::Download).unwrap();
-        db.set_library_error("id-1", Some("kiwix-serve could not read it")).unwrap();
+        db.insert_library("id-1", "/z/a.zim", LibrarySource::Download)
+            .unwrap();
+        db.set_library_error("id-1", Some("kiwix-serve could not read it"))
+            .unwrap();
         db.set_library_metadata("id-1", &meta()).unwrap();
 
         let row = db.library("id-1").unwrap().unwrap();
@@ -277,7 +280,8 @@ mod tests {
     #[test]
     fn unknown_values_stay_unknown() {
         let db = Db::open_in_memory();
-        db.insert_library("id-1", "/z/a.zim", LibrarySource::File).unwrap();
+        db.insert_library("id-1", "/z/a.zim", LibrarySource::File)
+            .unwrap();
         let sparse = LibraryMeta {
             languages: vec!["eng".to_owned(), "fra".to_owned()],
             published_at: None,
@@ -293,9 +297,14 @@ mod tests {
     #[test]
     fn the_same_archive_or_path_cannot_be_added_twice() {
         let db = Db::open_in_memory();
-        db.insert_library("id-1", "/z/a.zim", LibrarySource::File).unwrap();
-        assert!(db.insert_library("id-1", "/z/copy.zim", LibrarySource::File).is_err());
-        assert!(db.insert_library("id-2", "/z/a.zim", LibrarySource::File).is_err());
+        db.insert_library("id-1", "/z/a.zim", LibrarySource::File)
+            .unwrap();
+        assert!(db
+            .insert_library("id-1", "/z/copy.zim", LibrarySource::File)
+            .is_err());
+        assert!(db
+            .insert_library("id-2", "/z/a.zim", LibrarySource::File)
+            .is_err());
         assert_eq!(db.all_libraries().unwrap().len(), 1);
     }
 
@@ -305,7 +314,12 @@ mod tests {
         for (id, path) in [("b", "/z/b.zim"), ("a", "/z/a.zim"), ("c", "/z/c.zim")] {
             db.insert_library(id, path, LibrarySource::Folder).unwrap();
         }
-        let ids: Vec<_> = db.all_libraries().unwrap().into_iter().map(|r| r.id).collect();
+        let ids: Vec<_> = db
+            .all_libraries()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
         assert_eq!(ids, ["b", "a", "c"]);
         assert_eq!(db.library_by_path("/z/a.zim").unwrap().unwrap().id, "a");
         assert_eq!(db.library_by_path("/z/nope.zim").unwrap(), None);
@@ -315,16 +329,21 @@ mod tests {
     #[test]
     fn ignoring_moving_and_deleting() {
         let db = Db::open_in_memory();
-        db.insert_library("id-1", "/z/a.zim", LibrarySource::Folder).unwrap();
+        db.insert_library("id-1", "/z/a.zim", LibrarySource::Folder)
+            .unwrap();
 
         db.set_library_ignored("id-1", true).unwrap();
         assert!(db.library("id-1").unwrap().unwrap().ignored);
         db.set_library_ignored("id-1", false).unwrap();
         assert!(!db.library("id-1").unwrap().unwrap().ignored);
 
-        db.set_library_path("id-1", "/elsewhere/a.zim", LibrarySource::File).unwrap();
+        db.set_library_path("id-1", "/elsewhere/a.zim", LibrarySource::File)
+            .unwrap();
         let row = db.library("id-1").unwrap().unwrap();
-        assert_eq!((row.path.as_str(), row.source), ("/elsewhere/a.zim", LibrarySource::File));
+        assert_eq!(
+            (row.path.as_str(), row.source),
+            ("/elsewhere/a.zim", LibrarySource::File)
+        );
 
         db.delete_library("id-1").unwrap();
         assert_eq!(db.library("id-1").unwrap(), None);

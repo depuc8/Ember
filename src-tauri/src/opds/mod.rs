@@ -60,7 +60,10 @@ impl Entry {
     /// the book under.
     pub fn book_name(&self) -> Option<&str> {
         let href = self.content_href.as_deref()?;
-        href.trim_end_matches('/').rsplit('/').next().filter(|name| !name.is_empty())
+        href.trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .filter(|name| !name.is_empty())
     }
 }
 
@@ -160,7 +163,9 @@ pub fn parse_feed(xml: &str) -> Result<Feed, ParseError> {
         return Err(ParseError("the response is not an OPDS feed".to_owned()));
     }
     if !path.is_empty() {
-        return Err(ParseError("the response ended in the middle of the feed".to_owned()));
+        return Err(ParseError(
+            "the response ended in the middle of the feed".to_owned(),
+        ));
     }
     Ok(feed)
 }
@@ -311,14 +316,20 @@ mod tests {
             wikipedia.content_href.as_deref(),
             Some("/content/wikipedia_kcg_all_maxi_2026-07")
         );
-        assert_eq!(wikipedia.book_name(), Some("wikipedia_kcg_all_maxi_2026-07"));
+        assert_eq!(
+            wikipedia.book_name(),
+            Some("wikipedia_kcg_all_maxi_2026-07")
+        );
         // A local book has nothing to download.
         assert_eq!(wikipedia.download_href, None);
 
         let medicine = &feed.entries[1];
         assert_eq!(medicine.title, "Military Medicine");
         assert_eq!(medicine.author, "-");
-        assert_eq!(medicine.book_name(), Some("irp.fas.org_en_military-medicine_2026-05"));
+        assert_eq!(
+            medicine.book_name(),
+            Some("irp.fas.org_en_military-medicine_2026-05")
+        );
         assert!(medicine.tags.contains(&"preppers".to_owned()));
     }
 
@@ -362,7 +373,10 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(feed.entries[0].title, "Tom & Jerry <3 été \"ok\"");
-        assert_eq!(feed.entries[0].content_href.as_deref(), Some("/content/a?x=1&y=2"));
+        assert_eq!(
+            feed.entries[0].content_href.as_deref(),
+            Some("/content/a?x=1&y=2")
+        );
     }
 
     #[test]

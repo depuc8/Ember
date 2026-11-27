@@ -120,7 +120,10 @@ fn answered_pairs(history: &[ChatMessage]) -> Vec<(&str, &str)> {
             ChatRole::User => pending_question = Some(&message.content),
             ChatRole::Assistant => {
                 let answered = !message.content.trim().is_empty()
-                    && matches!(message.status, MessageStatus::Complete | MessageStatus::Stopped);
+                    && matches!(
+                        message.status,
+                        MessageStatus::Complete | MessageStatus::Stopped
+                    );
                 if let (Some(asked), true) = (pending_question.take(), answered) {
                     pairs.push((asked, message.content.as_str()));
                 }
@@ -141,7 +144,10 @@ pub fn rewrite_messages(history: &[ChatMessage], question: &str) -> Vec<WireMess
     let pairs = answered_pairs(history);
     let mut messages = vec![WireMessage::new("system", REWRITE_PROMPT)];
     for (asked, answer) in pairs.iter().rev().take(2).rev() {
-        let answer: String = strip_citations(answer).chars().take(REWRITE_ANSWER_CHARS).collect();
+        let answer: String = strip_citations(answer)
+            .chars()
+            .take(REWRITE_ANSWER_CHARS)
+            .collect();
         messages.push(WireMessage::new("user", *asked));
         messages.push(WireMessage::new("assistant", answer));
     }
@@ -152,13 +158,20 @@ pub fn rewrite_messages(history: &[ChatMessage], question: &str) -> Vec<WireMess
 /// The search query in a rewrite's reply, or `fallback` if the reply is not
 /// a usable query.
 pub fn clean_rewrite(reply: &str, fallback: &str) -> String {
-    let line = reply.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let line = reply
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
     let line = line
         .strip_prefix("Query:")
         .or_else(|| line.strip_prefix("query:"))
         .or_else(|| line.strip_prefix("Search query:"))
         .unwrap_or(line);
-    let query = line.trim().trim_matches(|c: char| matches!(c, '"' | '\'' | '*' | '`' | '“' | '”')).trim();
+    let query = line
+        .trim()
+        .trim_matches(|c: char| matches!(c, '"' | '\'' | '*' | '`' | '“' | '”'))
+        .trim();
     if query.is_empty() || query.chars().count() > REWRITE_MAX_CHARS {
         fallback.to_owned()
     } else {
@@ -207,7 +220,11 @@ pub fn build_messages(
 /// cut to a readable length.
 pub fn title_from(text: &str) -> String {
     const MAX_CHARS: usize = 60;
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= MAX_CHARS {
         return line;
@@ -215,7 +232,10 @@ pub fn title_from(text: &str) -> String {
     let cut: String = line.chars().take(MAX_CHARS).collect();
     // Prefer to end on a whole word: unless the cut already fell between
     // two words, back up to the last space.
-    let mid_word = line.chars().nth(MAX_CHARS).is_some_and(|next| !next.is_whitespace());
+    let mid_word = line
+        .chars()
+        .nth(MAX_CHARS)
+        .is_some_and(|next| !next.is_whitespace());
     let cut = match cut.rfind(' ') {
         Some(space) if mid_word && space > MAX_CHARS / 2 => &cut[..space],
         _ => cut.as_str(),
@@ -247,13 +267,19 @@ mod tests {
         message(ChatRole::Assistant, content, MessageStatus::Complete)
     }
     fn shape(messages: &[WireMessage]) -> Vec<(&str, &str)> {
-        messages.iter().map(|m| (m.role, m.content.as_str())).collect()
+        messages
+            .iter()
+            .map(|m| (m.role, m.content.as_str()))
+            .collect()
     }
 
     #[test]
     fn a_first_question_is_just_instructions_and_the_question() {
         let messages = build_messages("SYS", &[], "What is water?", 10_000);
-        assert_eq!(shape(&messages), [("system", "SYS"), ("user", "What is water?")]);
+        assert_eq!(
+            shape(&messages),
+            [("system", "SYS"), ("user", "What is water?")]
+        );
     }
 
     #[test]
@@ -303,7 +329,10 @@ mod tests {
     fn the_question_is_always_sent_even_if_nothing_else_fits() {
         let history = [user("q"), assistant("a")];
         let messages = build_messages("SYS", &history, "a very long question", 0);
-        assert_eq!(shape(&messages), [("system", "SYS"), ("user", "a very long question")]);
+        assert_eq!(
+            shape(&messages),
+            [("system", "SYS"), ("user", "a very long question")]
+        );
     }
 
     #[test]
@@ -349,7 +378,10 @@ mod tests {
 
     #[test]
     fn an_answer_still_being_written_is_not_history() {
-        let history = [user("q"), message(ChatRole::Assistant, "half", MessageStatus::Streaming)];
+        let history = [
+            user("q"),
+            message(ChatRole::Assistant, "half", MessageStatus::Streaming),
+        ];
         let messages = build_messages("SYS", &history, "next", 10_000);
         assert_eq!(shape(&messages), [("system", "SYS"), ("user", "next")]);
     }
@@ -378,17 +410,29 @@ mod tests {
             source(2, "Ice", "Ice is frozen water.\n\nIt floats."),
         ]);
         assert!(system.starts_with(GROUNDED_PROMPT));
-        assert!(system.contains("[1] Water (Vikidia)\nWater is H2O."), "{system}");
-        assert!(system.contains("[2] Ice (Vikidia)\nIce is frozen water.\n\nIt floats."), "{system}");
+        assert!(
+            system.contains("[1] Water (Vikidia)\nWater is H2O."),
+            "{system}"
+        );
+        assert!(
+            system.contains("[2] Ice (Vikidia)\nIce is frozen water.\n\nIt floats."),
+            "{system}"
+        );
         assert!(system.find("[1]").unwrap() < system.find("[2] Ice").unwrap());
     }
 
     #[test]
     fn citation_markers_are_removed_from_earlier_answers() {
-        assert_eq!(strip_citations("Water is H2O [1]. Ice floats [2, 3]."), "Water is H2O. Ice floats.");
+        assert_eq!(
+            strip_citations("Water is H2O [1]. Ice floats [2, 3]."),
+            "Water is H2O. Ice floats."
+        );
         assert_eq!(strip_citations("No markers here."), "No markers here.");
         // Things that only look a bit like markers stay.
-        assert_eq!(strip_citations("See [note] and [1](http://x) and [1234] and [ ]."), "See [note] and [1](http://x) and [1234] and [ ].");
+        assert_eq!(
+            strip_citations("See [note] and [1](http://x) and [1234] and [ ]."),
+            "See [note] and [1](http://x) and [1234] and [ ]."
+        );
         assert_eq!(strip_citations("Unclosed [1"), "Unclosed [1");
     }
 
@@ -411,9 +455,15 @@ mod tests {
         ];
         let messages = rewrite_messages(&history, "And steam?");
         let shape: Vec<_> = messages.iter().map(|m| m.role).collect();
-        assert_eq!(shape, ["system", "user", "assistant", "user", "assistant", "user"]);
+        assert_eq!(
+            shape,
+            ["system", "user", "assistant", "user", "assistant", "user"]
+        );
         assert_eq!(messages[0].content, REWRITE_PROMPT);
-        assert_eq!(messages[1].content, "What is water?", "only the last two turns");
+        assert_eq!(
+            messages[1].content, "What is water?",
+            "only the last two turns"
+        );
         assert_eq!(messages[2].content, "Water is H2O.");
         assert!(messages[4].content.chars().count() <= REWRITE_ANSWER_CHARS);
         assert_eq!(messages[5].content, "And steam?");
@@ -422,31 +472,52 @@ mod tests {
     #[test]
     fn earlier_turns_are_only_those_that_got_an_answer() {
         assert!(!has_earlier_turns(&[]));
-        assert!(!has_earlier_turns(&[user("q"), message(ChatRole::Assistant, "", MessageStatus::Error)]));
+        assert!(!has_earlier_turns(&[
+            user("q"),
+            message(ChatRole::Assistant, "", MessageStatus::Error)
+        ]));
         assert!(has_earlier_turns(&[user("q"), assistant("a")]));
     }
 
     #[test]
     fn a_rewrite_reply_is_tidied_and_rejected_when_unusable() {
-        assert_eq!(clean_rewrite("water vapour steam\n", "And steam?"), "water vapour steam");
-        assert_eq!(clean_rewrite("\n  \"steam water cycle\"  ", "x"), "steam water cycle");
+        assert_eq!(
+            clean_rewrite("water vapour steam\n", "And steam?"),
+            "water vapour steam"
+        );
+        assert_eq!(
+            clean_rewrite("\n  \"steam water cycle\"  ", "x"),
+            "steam water cycle"
+        );
         assert_eq!(clean_rewrite("Query: ice formation", "x"), "ice formation");
         assert_eq!(clean_rewrite("**steam**", "x"), "steam");
         assert_eq!(clean_rewrite("", "And steam?"), "And steam?");
-        assert_eq!(clean_rewrite(&"word ".repeat(40), "And steam?"), "And steam?", "a rambling reply is not a query");
+        assert_eq!(
+            clean_rewrite(&"word ".repeat(40), "And steam?"),
+            "And steam?",
+            "a rambling reply is not a query"
+        );
     }
 
     #[test]
     fn titles_are_the_first_line_tidied_and_cut_on_a_word() {
         assert_eq!(title_from("  What is water?  "), "What is water?");
-        assert_eq!(title_from("\n\nFirst   real line\nsecond line"), "First real line");
+        assert_eq!(
+            title_from("\n\nFirst   real line\nsecond line"),
+            "First real line"
+        );
         assert_eq!(title_from(""), "");
         let long = "Explain in detail how the water cycle moves moisture between oceans and land";
         let title = title_from(long);
-        assert_eq!(title, "Explain in detail how the water cycle moves moisture between…");
+        assert_eq!(
+            title,
+            "Explain in detail how the water cycle moves moisture between…"
+        );
         assert!(title.chars().count() <= 61);
         assert_eq!(
-            title_from("Explain in detail how the water cycle moves moisture betweenness of things"),
+            title_from(
+                "Explain in detail how the water cycle moves moisture betweenness of things"
+            ),
             "Explain in detail how the water cycle moves moisture…"
         );
         // No spaces to cut on: cut mid-word rather than return nothing.

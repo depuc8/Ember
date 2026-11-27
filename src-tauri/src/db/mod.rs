@@ -7,7 +7,9 @@ mod libraries;
 mod settings;
 mod viewer;
 
-pub use chat::{ChatMessage, ChatRole, ConversationSummary, Grounding, MessageSource, MessageStatus};
+pub use chat::{
+    ChatMessage, ChatRole, ConversationSummary, Grounding, MessageSource, MessageStatus,
+};
 pub use downloads::{DownloadRow, DownloadState, NewDownload};
 pub use libraries::{LibraryMeta, LibraryRow, LibrarySource};
 pub use settings::keys;
@@ -349,7 +351,8 @@ mod tests {
             .db
             .with(|conn| {
                 assert_eq!(table_names(conn), ALL_TABLES);
-                let rows: i64 = conn.query_row("SELECT count(*) FROM libraries", [], |r| r.get(0))?;
+                let rows: i64 =
+                    conn.query_row("SELECT count(*) FROM libraries", [], |r| r.get(0))?;
                 assert_eq!(rows, 0);
                 Ok(())
             })

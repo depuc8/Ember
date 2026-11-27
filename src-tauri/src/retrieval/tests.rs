@@ -41,7 +41,12 @@ fn page(title: &str, body: &str) -> Page {
 
 fn simple_page(title: &str, paragraphs: &[&str]) -> Page {
     let body: String = paragraphs.iter().map(|p| format!("<p>{p}</p>")).collect();
-    page(title, &format!("<html><head><title>{title}</title></head><body><main>{body}</main></body></html>"))
+    page(
+        title,
+        &format!(
+            "<html><head><title>{title}</title></head><body><main>{body}</main></body></html>"
+        ),
+    )
 }
 
 impl FakeKiwix {
@@ -71,7 +76,11 @@ impl FakeKiwix {
                 });
             }
         });
-        Self { base, requests, accepting }
+        Self {
+            base,
+            requests,
+            accepting,
+        }
     }
 
     fn base_source(&self) -> KiwixBase {
@@ -84,11 +93,18 @@ impl FakeKiwix {
     }
 }
 
-fn answer(books: &HashMap<&'static str, Library>, target: &str) -> (&'static str, &'static str, String) {
+fn answer(
+    books: &HashMap<&'static str, Library>,
+    target: &str,
+) -> (&'static str, &'static str, String) {
     let url = reqwest::Url::parse(&format!("http://x{target}")).unwrap();
     let query: HashMap<String, String> = url.query_pairs().into_owned().collect();
     let words_of = |text: &str| -> Vec<String> {
-        text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
+        text.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
     };
 
     match url.path() {
@@ -114,7 +130,11 @@ fn answer(books: &HashMap<&'static str, Library>, target: &str) -> (&'static str
                     ));
                 }
             }
-            ("200 OK", "application/rss+xml", format!("<rss><channel><title>Search</title>{items}</channel></rss>"))
+            (
+                "200 OK",
+                "application/rss+xml",
+                format!("<rss><channel><title>Search</title>{items}</channel></rss>"),
+            )
         }
         "/suggest" => {
             let library = &books[query["content"].as_str()];
@@ -122,7 +142,10 @@ fn answer(books: &HashMap<&'static str, Library>, target: &str) -> (&'static str
             let mut out = Vec::new();
             for (path, page) in library {
                 if page.title.to_lowercase().contains(&term) {
-                    out.push(format!(r#"{{"value":"{}","label":"x","kind":"path","path":"{}"}}"#, page.title, path));
+                    out.push(format!(
+                        r#"{{"value":"{}","label":"x","kind":"path","path":"{}"}}"#,
+                        page.title, path
+                    ));
                 }
             }
             ("200 OK", "application/json", format!("[{}]", out.join(",")))
@@ -132,7 +155,11 @@ fn answer(books: &HashMap<&'static str, Library>, target: &str) -> (&'static str
             let (book, page_path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
             match books.get(book).and_then(|library| library.get(page_path)) {
                 Some(page) => ("200 OK", page.content_type, page.body.clone()),
-                None => ("404 Not Found", "text/html", "<html>missing</html>".to_owned()),
+                None => (
+                    "404 Not Found",
+                    "text/html",
+                    "<html>missing</html>".to_owned(),
+                ),
             }
         }
     }
@@ -140,11 +167,20 @@ fn answer(books: &HashMap<&'static str, Library>, target: &str) -> (&'static str
 
 fn vikidia() -> Library {
     let mut library = Library::new();
-    library.insert("Water".to_owned(), page("Water", include_str!("fixtures/vikidia_water.html")));
-    library.insert("Hydrology".to_owned(), page("Hydrology", include_str!("fixtures/vikidia_article.html")));
+    library.insert(
+        "Water".to_owned(),
+        page("Water", include_str!("fixtures/vikidia_water.html")),
+    );
+    library.insert(
+        "Hydrology".to_owned(),
+        page("Hydrology", include_str!("fixtures/vikidia_article.html")),
+    );
     library.insert(
         "Volcano".to_owned(),
-        simple_page("Volcano", &["A volcano is an opening in the crust where lava and ash erupt."]),
+        simple_page(
+            "Volcano",
+            &["A volcano is an opening in the crust where lava and ash erupt."],
+        ),
     );
     library.insert(
         "Manual.pdf".to_owned(),
@@ -174,13 +210,18 @@ struct Limited {
 
 impl Limited {
     async fn retrieve(&self, books: &[Book], query: &str) -> Result<Vec<Source>, String> {
-        self.retriever.retrieve_with(books, query, self.params).await
+        self.retriever
+            .retrieve_with(books, query, self.params)
+            .await
     }
 }
 
 fn retriever(kiwix: &FakeKiwix, params: RetrievalParams) -> Limited {
     Limited {
-        retriever: Retriever::new(reqwest::Client::builder().no_proxy().build().unwrap(), kiwix.base_source()),
+        retriever: Retriever::new(
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            kiwix.base_source(),
+        ),
         params,
     }
 }
@@ -189,7 +230,10 @@ fn retriever(kiwix: &FakeKiwix, params: RetrievalParams) -> Limited {
 async fn finds_cites_and_quotes_the_paragraph_that_answers() {
     let kiwix = FakeKiwix::start(HashMap::from([("vikidia", vikidia())])).await;
     let sources = retriever(&kiwix, RetrievalParams::default())
-        .retrieve(&[book("lib-v", "Vikidia", "vikidia")], "How much of the human body is water?")
+        .retrieve(
+            &[book("lib-v", "Vikidia", "vikidia")],
+            "How much of the human body is water?",
+        )
         .await
         .unwrap();
 
@@ -198,7 +242,10 @@ async fn finds_cites_and_quotes_the_paragraph_that_answers() {
     assert_eq!(first.number, 1);
     assert_eq!(first.title, "Water");
     assert_eq!(first.path, "Water");
-    assert_eq!((first.library_id.as_str(), first.library_title.as_str()), ("lib-v", "Vikidia"));
+    assert_eq!(
+        (first.library_id.as_str(), first.library_title.as_str()),
+        ("lib-v", "Vikidia")
+    );
     assert!(first.excerpt.contains("65%"), "{}", first.excerpt);
     let numbers: Vec<u32> = sources.iter().map(|s| s.number).collect();
     assert_eq!(numbers, (1..=sources.len() as u32).collect::<Vec<_>>());
@@ -208,15 +255,25 @@ async fn finds_cites_and_quotes_the_paragraph_that_answers() {
 async fn when_no_article_has_every_word_each_word_is_searched_on_its_own() {
     let kiwix = FakeKiwix::start(HashMap::from([("vikidia", vikidia())])).await;
     let sources = retriever(&kiwix, RetrievalParams::default())
-        .retrieve(&[book("lib-v", "Vikidia", "vikidia")], "volcano lava and water rain")
+        .retrieve(
+            &[book("lib-v", "Vikidia", "vikidia")],
+            "volcano lava and water rain",
+        )
         .await
         .unwrap();
 
     let titles: Vec<&str> = sources.iter().map(|s| s.title.as_str()).collect();
     assert!(titles.contains(&"Volcano"), "{titles:?}");
     assert!(titles.contains(&"Water"), "{titles:?}");
-    let searches = kiwix.requests().iter().filter(|r| r.starts_with("/search")).count();
-    assert!(searches > 1, "the all-words search found little, so words were searched one by one");
+    let searches = kiwix
+        .requests()
+        .iter()
+        .filter(|r| r.starts_with("/search"))
+        .count();
+    assert!(
+        searches > 1,
+        "the all-words search found little, so words were searched one by one"
+    );
 }
 
 #[tokio::test]
@@ -230,7 +287,11 @@ async fn an_archive_without_a_full_text_index_is_searched_by_title() {
         .unwrap();
 
     assert_eq!(sources[0].title, "Volcano");
-    assert!(kiwix.requests().iter().all(|r| !r.starts_with("/search")), "{:?}", kiwix.requests());
+    assert!(
+        kiwix.requests().iter().all(|r| !r.starts_with("/search")),
+        "{:?}",
+        kiwix.requests()
+    );
     assert!(kiwix.requests().iter().any(|r| r.starts_with("/suggest")));
 }
 
@@ -238,12 +299,18 @@ async fn an_archive_without_a_full_text_index_is_searched_by_title() {
 async fn nothing_relevant_gives_no_sources() {
     let kiwix = FakeKiwix::start(HashMap::from([("vikidia", vikidia())])).await;
     let sources = retriever(&kiwix, RetrievalParams::default())
-        .retrieve(&[book("lib-v", "Vikidia", "vikidia")], "quantum chromodynamics")
+        .retrieve(
+            &[book("lib-v", "Vikidia", "vikidia")],
+            "quantum chromodynamics",
+        )
         .await
         .unwrap();
     assert!(sources.is_empty());
 
-    let none = retriever(&kiwix, RetrievalParams::default()).retrieve(&[], "water").await.unwrap();
+    let none = retriever(&kiwix, RetrievalParams::default())
+        .retrieve(&[], "water")
+        .await
+        .unwrap();
     assert!(none.is_empty(), "no libraries to search");
 }
 
@@ -252,7 +319,11 @@ async fn pdfs_are_skipped_because_their_text_cannot_be_read() {
     let mut only_pdf = Library::new();
     only_pdf.insert(
         "Manual.pdf".to_owned(),
-        Page { title: "Water manual".to_owned(), content_type: "application/pdf", body: "%PDF water".to_owned() },
+        Page {
+            title: "Water manual".to_owned(),
+            content_type: "application/pdf",
+            body: "%PDF water".to_owned(),
+        },
     );
     let kiwix = FakeKiwix::start(HashMap::from([("pdfs", only_pdf)])).await;
     let mut titles_only = book("lib-p", "PDFs", "pdfs");
@@ -262,7 +333,10 @@ async fn pdfs_are_skipped_because_their_text_cannot_be_read() {
         .await
         .unwrap();
     assert!(sources.is_empty());
-    assert!(kiwix.requests().iter().any(|r| r.contains("Manual.pdf")), "it was looked at");
+    assert!(
+        kiwix.requests().iter().any(|r| r.contains("Manual.pdf")),
+        "it was looked at"
+    );
 }
 
 #[tokio::test]
@@ -270,12 +344,18 @@ async fn with_several_libraries_each_one_gets_a_say() {
     let mut rivers = Library::new();
     rivers.insert(
         "Nile".to_owned(),
-        simple_page("Nile", &["The Nile carries water north through Egypt to the sea."]),
+        simple_page(
+            "Nile",
+            &["The Nile carries water north through Egypt to the sea."],
+        ),
     );
     let kiwix = FakeKiwix::start(HashMap::from([("vikidia", vikidia()), ("rivers", rivers)])).await;
     let sources = retriever(&kiwix, RetrievalParams::default())
         .retrieve(
-            &[book("lib-v", "Vikidia", "vikidia"), book("lib-r", "Rivers", "rivers")],
+            &[
+                book("lib-v", "Vikidia", "vikidia"),
+                book("lib-r", "Rivers", "rivers"),
+            ],
             "water",
         )
         .await
@@ -287,7 +367,10 @@ async fn with_several_libraries_each_one_gets_a_say() {
 #[tokio::test]
 async fn the_quoted_text_stays_within_the_budget() {
     let kiwix = FakeKiwix::start(HashMap::from([("vikidia", vikidia())])).await;
-    let params = RetrievalParams { max_articles: 5, budget_chars: 800 };
+    let params = RetrievalParams {
+        max_articles: 5,
+        budget_chars: 800,
+    };
     let sources = retriever(&kiwix, params)
         .retrieve(&[book("lib-v", "Vikidia", "vikidia")], "water")
         .await
@@ -322,7 +405,10 @@ fn fetching_is_shared_fairly_between_archives() {
 
 #[test]
 fn merging_favours_articles_found_by_more_words() {
-    let hit = |p: &str| Hit { title: p.to_owned(), path: p.to_owned() };
+    let hit = |p: &str| Hit {
+        title: p.to_owned(),
+        path: p.to_owned(),
+    };
     let merged = merge_by_agreement(&[vec![hit("A"), hit("B")], vec![hit("C"), hit("B")]]);
     let order: Vec<&str> = merged.iter().map(|h| h.path.as_str()).collect();
     assert_eq!(order, ["B", "A", "C"]);

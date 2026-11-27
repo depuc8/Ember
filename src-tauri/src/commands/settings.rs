@@ -54,9 +54,16 @@ fn view(helpers: &Helpers, db: &Db) -> AppResult<SettingsView> {
         settings: Settings::load(db)?,
         defaults: Settings::default(),
         context_sizes: CONTEXT_SIZES.to_vec(),
-        models: helpers.model_files().iter().map(|path| model_file(path)).collect(),
+        models: helpers
+            .model_files()
+            .iter()
+            .map(|path| model_file(path))
+            .collect(),
         model: helpers.current_model()?.as_deref().map(model_file),
-        models_dir: helpers.expected_dir(crate::helpers::setup::SetupItemId::Model).display().to_string(),
+        models_dir: helpers
+            .expected_dir(crate::helpers::setup::SetupItemId::Model)
+            .display()
+            .to_string(),
         setup: helpers.setup_report()?,
     })
 }
@@ -73,7 +80,10 @@ async fn apply_to_running_model(helpers: &Helpers) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn get_settings(helpers: State<'_, Arc<Helpers>>, db: State<'_, Arc<Db>>) -> AppResult<SettingsView> {
+pub fn get_settings(
+    helpers: State<'_, Arc<Helpers>>,
+    db: State<'_, Arc<Db>>,
+) -> AppResult<SettingsView> {
     view(&helpers, &db)
 }
 

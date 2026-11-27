@@ -208,7 +208,11 @@ impl Helpers {
             self.setup_item(SetupItemId::LlamaServer)?,
             self.setup_item(SetupItemId::Model)?,
         ];
-        let ok = |id| items.iter().any(|item: &SetupItem| item.id == id && item.ok);
+        let ok = |id| {
+            items
+                .iter()
+                .any(|item: &SetupItem| item.id == id && item.ok)
+        };
         Ok(SetupReport {
             reader_ready: ok(SetupItemId::KiwixServe),
             chat_ready: ok(SetupItemId::LlamaServer) && ok(SetupItemId::Model),
@@ -391,12 +395,26 @@ mod tests {
         assert!(!kiwix.ok);
         assert_eq!(kiwix.path, None);
         assert_eq!(kiwix.expected_name, setup::binary_file_name("kiwix-serve"));
-        assert_eq!(kiwix.expected_dir, dir.path().join("bin").display().to_string());
-        assert!(kiwix.problem.as_deref().unwrap().contains("was not found in"));
+        assert_eq!(
+            kiwix.expected_dir,
+            dir.path().join("bin").display().to_string()
+        );
+        assert!(kiwix
+            .problem
+            .as_deref()
+            .unwrap()
+            .contains("was not found in"));
 
         let model = item(&report, SetupItemId::Model);
-        assert_eq!(model.expected_dir, dir.path().join("models").display().to_string());
-        assert!(model.problem.as_deref().unwrap().starts_with("No .gguf model"));
+        assert_eq!(
+            model.expected_dir,
+            dir.path().join("models").display().to_string()
+        );
+        assert!(model
+            .problem
+            .as_deref()
+            .unwrap()
+            .starts_with("No .gguf model"));
     }
 
     #[tokio::test]
@@ -404,19 +422,36 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let helpers = helpers(dir.path());
 
-        install(&dir.path().join("bin").join(setup::binary_file_name("kiwix-serve")));
+        install(
+            &dir.path()
+                .join("bin")
+                .join(setup::binary_file_name("kiwix-serve")),
+        );
         let report = helpers.setup_report().unwrap();
         assert!(report.reader_ready && !report.chat_ready);
 
-        install(&dir.path().join("bin").join(setup::binary_file_name("llama-server")));
-        assert!(!helpers.setup_report().unwrap().chat_ready, "still no model");
+        install(
+            &dir.path()
+                .join("bin")
+                .join(setup::binary_file_name("llama-server")),
+        );
+        assert!(
+            !helpers.setup_report().unwrap().chat_ready,
+            "still no model"
+        );
 
         install(&dir.path().join("models").join("gemma.gguf"));
         let report = helpers.setup_report().unwrap();
         assert!(report.reader_ready && report.chat_ready);
         assert_eq!(
             item(&report, SetupItemId::Model).path,
-            Some(dir.path().join("models").join("gemma.gguf").display().to_string())
+            Some(
+                dir.path()
+                    .join("models")
+                    .join("gemma.gguf")
+                    .display()
+                    .to_string()
+            )
         );
     }
 
@@ -466,31 +501,56 @@ mod tests {
             assert_eq!(status.state, ServiceState::NotInstalled, "{status:?}");
             assert_eq!((status.port, status.pid), (None, None));
         }
-        assert!(statuses[0].message.as_deref().unwrap().contains("kiwix-serve"));
-        assert!(statuses[1].message.as_deref().unwrap().contains("llama-server"));
+        assert!(statuses[0]
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("kiwix-serve"));
+        assert!(statuses[1]
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("llama-server"));
     }
 
     #[tokio::test]
     async fn a_missing_model_alone_is_named_as_the_reason_chat_cannot_start() {
         let dir = tempfile::tempdir().unwrap();
         let helpers = helpers(dir.path());
-        install(&dir.path().join("bin").join(setup::binary_file_name("llama-server")));
+        install(
+            &dir.path()
+                .join("bin")
+                .join(setup::binary_file_name("llama-server")),
+        );
         helpers.start(ServiceId::Llm).await.unwrap();
 
         let llm = &helpers.statuses()[1];
         assert_eq!(llm.state, ServiceState::NotInstalled);
-        assert!(llm.message.as_deref().unwrap().starts_with("No .gguf model"), "{llm:?}");
+        assert!(
+            llm.message
+                .as_deref()
+                .unwrap()
+                .starts_with("No .gguf model"),
+            "{llm:?}"
+        );
     }
 
     #[tokio::test]
     async fn a_model_can_only_be_selected_from_the_models_folder() {
         let dir = tempfile::tempdir().unwrap();
         let helpers = helpers(dir.path());
-        let (a, b) = (dir.path().join("models/a.gguf"), dir.path().join("models/b.gguf"));
+        let (a, b) = (
+            dir.path().join("models/a.gguf"),
+            dir.path().join("models/b.gguf"),
+        );
         install(&a);
         install(&b);
         assert_eq!(helpers.model_files(), [a.clone(), b.clone()]);
-        assert_eq!(helpers.current_model().unwrap(), Some(a.clone()), "the first one by default");
+        assert_eq!(
+            helpers.current_model().unwrap(),
+            Some(a.clone()),
+            "the first one by default"
+        );
 
         helpers.select_model(&b).unwrap();
         assert_eq!(helpers.current_model().unwrap(), Some(b));

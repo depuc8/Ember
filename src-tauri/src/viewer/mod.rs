@@ -149,11 +149,17 @@ impl ViewerProxy {
 
     /// The origin article URLs are built on, e.g. `http://127.0.0.1:43210`.
     pub fn origin(&self) -> String {
-        format!("http://{}", SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)))
+        format!(
+            "http://{}",
+            SocketAddr::from((Ipv4Addr::LOCALHOST, self.port))
+        )
     }
 }
 
-async fn handle(state: Arc<State>, request: Request<Incoming>) -> Result<Response<Body>, Infallible> {
+async fn handle(
+    state: Arc<State>,
+    request: Request<Incoming>,
+) -> Result<Response<Body>, Infallible> {
     Ok(respond(&state, request).await)
 }
 
@@ -161,7 +167,10 @@ async fn respond(state: &State, request: Request<Incoming>) -> Response<Body> {
     // A page on some other site must not be able to reach the archives by
     // pointing a host name at 127.0.0.1.
     if !host_is_ours(request.headers(), state.port) {
-        return plain(StatusCode::FORBIDDEN, "This server only answers on its loopback address.");
+        return plain(
+            StatusCode::FORBIDDEN,
+            "This server only answers on its loopback address.",
+        );
     }
     let method = request.method().clone();
     if method != Method::GET && method != Method::HEAD {
@@ -173,7 +182,9 @@ async fn respond(state: &State, request: Request<Incoming>) -> Response<Body> {
             .header(header::CONTENT_TYPE, "text/javascript; charset=utf-8")
             // Never cached: it carries the current dark setting.
             .header(header::CACHE_CONTROL, "no-store")
-            .body(Body::from(bridge_script(state.dark.load(Ordering::Relaxed))))
+            .body(Body::from(bridge_script(
+                state.dark.load(Ordering::Relaxed),
+            )))
             .expect("a static response is valid");
     }
 
@@ -238,7 +249,8 @@ async fn respond(state: &State, request: Request<Incoming>) -> Response<Body> {
     // Every complete page gets the script, error pages included, so the app
     // always knows where a tab ended up. A partial response (a range) or one
     // without a body (a redirect, "not modified") must not be touched.
-    let whole_page = status == StatusCode::OK || status.is_client_error() || status.is_server_error();
+    let whole_page =
+        status == StatusCode::OK || status.is_client_error() || status.is_server_error();
     let body = if is_html && whole_page && method == Method::GET {
         match upstream.bytes().await {
             Ok(page) => {
@@ -285,7 +297,10 @@ fn bridge_script(dark: bool) -> String {
 
 /// True if the request was addressed to this server's own loopback address.
 fn host_is_ours(headers: &HeaderMap, port: u16) -> bool {
-    let Some(host) = headers.get(header::HOST).and_then(|value| value.to_str().ok()) else {
+    let Some(host) = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+    else {
         return false;
     };
     host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
@@ -384,7 +399,10 @@ mod tests {
 
     #[test]
     fn falls_back_to_the_very_start() {
-        assert_eq!(injected("<p>bare fragment</p>"), format!("{BRIDGE_TAG}<p>bare fragment</p>"));
+        assert_eq!(
+            injected("<p>bare fragment</p>"),
+            format!("{BRIDGE_TAG}<p>bare fragment</p>")
+        );
         assert_eq!(injected(""), BRIDGE_TAG);
     }
 
@@ -618,7 +636,11 @@ mod tests {
         let s = Setup::new().await;
         s.proxy.set_dark(true);
         let script = s.get(BRIDGE_PATH).await.text().await.unwrap();
-        assert!(script.starts_with("window.__emberDark = true;\n"), "{}", &script[..40]);
+        assert!(
+            script.starts_with("window.__emberDark = true;\n"),
+            "{}",
+            &script[..40]
+        );
 
         s.proxy.set_dark(false);
         let script = s.get(BRIDGE_PATH).await.text().await.unwrap();
@@ -727,7 +749,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(rebound.status(), StatusCode::FORBIDDEN);
-        assert!(s.kiwix.seen.lock().unwrap().is_empty(), "neither reached kiwix-serve");
+        assert!(
+            s.kiwix.seen.lock().unwrap().is_empty(),
+            "neither reached kiwix-serve"
+        );
     }
 
     #[tokio::test]
@@ -735,10 +760,20 @@ mod tests {
         let s = Setup::new().await;
         let url = format!("{}/content/book/Long", s.proxy.origin());
 
-        let part = s.http.get(&url).header(header::RANGE, "bytes=6-11").send().await.unwrap();
+        let part = s
+            .http
+            .get(&url)
+            .header(header::RANGE, "bytes=6-11")
+            .send()
+            .await
+            .unwrap();
         assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 6-11/63");
-        assert_eq!(part.text().await.unwrap(), "<head>", "the six bytes asked for, nothing added");
+        assert_eq!(
+            part.text().await.unwrap(),
+            "<head>",
+            "the six bytes asked for, nothing added"
+        );
 
         let unchanged = s.http.get(&url).send().await.unwrap();
         assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
@@ -751,12 +786,21 @@ mod tests {
         let url = format!("{}/content/book/manual", s.proxy.origin());
 
         // The address has no .pdf in it: the content type decides.
-        for (name, value) in [("sec-fetch-dest", "iframe"), ("accept", "text/html,application/xhtml+xml")] {
+        for (name, value) in [
+            ("sec-fetch-dest", "iframe"),
+            ("accept", "text/html,application/xhtml+xml"),
+        ] {
             let page = s.http.get(&url).header(name, value).send().await.unwrap();
             assert_eq!(page.status(), StatusCode::OK);
-            assert!(page.headers()[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/html"));
+            assert!(page.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html"));
             let html = page.text().await.unwrap();
-            assert!(html.contains("ember-pdf") && html.contains(BRIDGE_PATH), "{html}");
+            assert!(
+                html.contains("ember-pdf") && html.contains(BRIDGE_PATH),
+                "{html}"
+            );
         }
 
         // The PDF viewer fetching the same address gets the real file.
@@ -772,16 +816,25 @@ mod tests {
         let headers = |pairs: &[(&'static str, &'static str)]| {
             let mut map = HeaderMap::new();
             for (name, value) in pairs {
-                map.insert(HeaderName::from_static(name), HeaderValue::from_static(value));
+                map.insert(
+                    HeaderName::from_static(name),
+                    HeaderValue::from_static(value),
+                );
             }
             map
         };
         assert!(is_navigation(&headers(&[("sec-fetch-dest", "iframe")])));
         assert!(is_navigation(&headers(&[("sec-fetch-dest", "document")])));
         // When the browser says what it is, that wins over the Accept header.
-        assert!(!is_navigation(&headers(&[("sec-fetch-dest", "empty"), ("accept", "text/html")])));
+        assert!(!is_navigation(&headers(&[
+            ("sec-fetch-dest", "empty"),
+            ("accept", "text/html")
+        ])));
         assert!(!is_navigation(&headers(&[("sec-fetch-dest", "image")])));
-        assert!(is_navigation(&headers(&[("accept", "text/html,*/*;q=0.8")])));
+        assert!(is_navigation(&headers(&[(
+            "accept",
+            "text/html,*/*;q=0.8"
+        )])));
         assert!(!is_navigation(&headers(&[("accept", "*/*")])));
         assert!(!is_navigation(&headers(&[])));
     }

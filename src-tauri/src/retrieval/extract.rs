@@ -21,9 +21,9 @@ const CONTENT_ROOTS: &[&str] = &[
 
 /// Elements that are never part of the text.
 const SKIPPED_TAGS: &[&str] = &[
-    "script", "style", "noscript", "template", "nav", "footer", "header", "aside", "form", "button",
-    "input", "select", "textarea", "svg", "math", "iframe", "object", "audio", "video", "canvas",
-    "img", "picture",
+    "script", "style", "noscript", "template", "nav", "footer", "header", "aside", "form",
+    "button", "input", "select", "textarea", "svg", "math", "iframe", "object", "audio", "video",
+    "canvas", "img", "picture",
     // Pictures and their captions. Archives without pictures keep the
     // captions ("Photomontage on the theme of water."), which answer nothing.
     "figure",
@@ -57,8 +57,30 @@ const PORTAL_LINKS: &str = r#"a[href^="Portal:"], a[href^="Portal%3A"], a[href^=
 
 /// Elements that start a new paragraph.
 const BLOCK_TAGS: &[&str] = &[
-    "p", "div", "section", "li", "ul", "ol", "dl", "dd", "dt", "blockquote", "pre", "table", "tr",
-    "caption", "details", "summary", "h1", "h2", "h3", "h4", "h5", "h6", "br", "hr",
+    "p",
+    "div",
+    "section",
+    "li",
+    "ul",
+    "ol",
+    "dl",
+    "dd",
+    "dt",
+    "blockquote",
+    "pre",
+    "table",
+    "tr",
+    "caption",
+    "details",
+    "summary",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "br",
+    "hr",
 ];
 
 /// Paragraphs longer than this are split at sentence ends.
@@ -159,13 +181,18 @@ impl Walker {
                     if tag == "table" && child_el.select(&self.portal_links).next().is_some() {
                         continue;
                     }
-                    if tag.len() == 2 && tag.starts_with('h') && tag.as_bytes()[1].is_ascii_digit() {
+                    if tag.len() == 2 && tag.starts_with('h') && tag.as_bytes()[1].is_ascii_digit()
+                    {
                         self.flush();
                         self.heading = Some(String::new());
                         self.in_heading = true;
                         self.walk(child_el);
                         self.in_heading = false;
-                        self.heading = self.heading.take().map(|h| collapse(&h)).filter(|h| !h.is_empty());
+                        self.heading = self
+                            .heading
+                            .take()
+                            .map(|h| collapse(&h))
+                            .filter(|h| !h.is_empty());
                         continue;
                     }
                     let block = BLOCK_TAGS.contains(&tag);
@@ -188,7 +215,9 @@ impl Walker {
     fn flush(&mut self) {
         let text = collapse(&self.current);
         self.current.clear();
-        let text = text.trim_matches(|c: char| c == '|' || c.is_whitespace()).to_owned();
+        let text = text
+            .trim_matches(|c: char| c == '|' || c.is_whitespace())
+            .to_owned();
         if !text.is_empty() {
             self.paragraphs.push(Paragraph {
                 heading: self.heading.clone(),
@@ -208,9 +237,11 @@ fn skipped(tag: &str, class: Option<&str>, id: Option<&str>) -> bool {
     }
     let marked = |value: Option<&str>| {
         value.is_some_and(|value| {
-            value
-                .split_whitespace()
-                .any(|word| SKIPPED_MARKERS.iter().any(|marker| word == *marker || word.starts_with(&format!("{marker}-"))))
+            value.split_whitespace().any(|word| {
+                SKIPPED_MARKERS
+                    .iter()
+                    .any(|marker| word == *marker || word.starts_with(&format!("{marker}-")))
+            })
         })
     };
     marked(class) || marked(id)
@@ -228,7 +259,9 @@ fn split_long(paragraph: Paragraph) -> Vec<Paragraph> {
     let mut pieces = Vec::new();
     let mut piece = String::new();
     for sentence in sentences(&paragraph.text) {
-        if !piece.is_empty() && piece.chars().count() + sentence.chars().count() > MAX_PARAGRAPH_CHARS {
+        if !piece.is_empty()
+            && piece.chars().count() + sentence.chars().count() > MAX_PARAGRAPH_CHARS
+        {
             pieces.push(std::mem::take(&mut piece));
         }
         if !piece.is_empty() {
@@ -275,39 +308,71 @@ mod tests {
     const WIKIPEDIA_TS: &str = include_str!("fixtures/wikipedia_ts_mati.html");
 
     fn all_text(article: &ArticleText) -> String {
-        article.paragraphs.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join("\n")
+        article
+            .paragraphs
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
     fn reads_a_vikidia_article_without_its_banners_and_categories() {
         let article = extract(VIKIDIA_WATER);
         assert_eq!(article.title, "Water");
-        assert!(article.paragraphs.len() > 20, "{}", article.paragraphs.len());
+        assert!(
+            article.paragraphs.len() > 20,
+            "{}",
+            article.paragraphs.len()
+        );
         assert!(article.paragraphs[0]
             .text
             .starts_with("Water is the most abundant liquid element on the Earth's surface."));
 
         let text = all_text(&article);
-        assert!(!text.contains("Photomontage"), "picture captions are left out");
-        assert!(!text.contains("All articles about science"), "portal banners are left out");
+        assert!(
+            !text.contains("Photomontage"),
+            "picture captions are left out"
+        );
+        assert!(
+            !text.contains("All articles about science"),
+            "portal banners are left out"
+        );
         assert!(!text.contains("Category"), "category links are left out");
         // No tags. A bare "<" is fine: the article has "2H2O <==> H3O+ + OH-".
         let has_tag = text
             .match_indices('<')
             .any(|(i, _)| text[i + 1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/'));
         assert!(!has_tag, "no markup");
-        assert!(text.contains("2H2O <==> H3O+"), "text with symbols is kept as written");
+        assert!(
+            text.contains("2H2O <==> H3O+"),
+            "text with symbols is kept as written"
+        );
     }
 
     #[test]
     fn paragraphs_remember_their_heading() {
         let article = extract(VIKIDIA_WATER);
-        let with_heading = article.paragraphs.iter().filter(|p| p.heading.is_some()).count();
+        let with_heading = article
+            .paragraphs
+            .iter()
+            .filter(|p| p.heading.is_some())
+            .count();
         assert!(with_heading > 10, "{with_heading}");
-        assert_eq!(article.paragraphs[0].heading, None, "the lead has no heading");
+        assert_eq!(
+            article.paragraphs[0].heading, None,
+            "the lead has no heading"
+        );
         // Headings are not paragraphs themselves.
-        let headings: Vec<_> = article.paragraphs.iter().filter_map(|p| p.heading.clone()).collect();
-        assert!(!article.paragraphs.iter().any(|p| headings.contains(&p.text)));
+        let headings: Vec<_> = article
+            .paragraphs
+            .iter()
+            .filter_map(|p| p.heading.clone())
+            .collect();
+        assert!(!article
+            .paragraphs
+            .iter()
+            .any(|p| headings.contains(&p.text)));
     }
 
     #[test]
@@ -317,7 +382,10 @@ mod tests {
         let text = all_text(&article);
         assert!(text.contains("H2O") || text.contains("H 2 O"), "{text}");
         assert!(!text.contains("[1]"), "footnote markers are left out");
-        assert!(!text.to_lowercase().contains("kiwix"), "the ZIM footer is left out");
+        assert!(
+            !text.to_lowercase().contains("kiwix"),
+            "the ZIM footer is left out"
+        );
     }
 
     #[test]
@@ -325,7 +393,10 @@ mod tests {
         let article = extract(include_str!("fixtures/vikidia_homeopathy.html"));
         let text = all_text(&article);
         assert!(!text.contains("All articles about"), "{text}");
-        assert!(text.to_lowercase().contains("homeopathy"), "the article itself is kept: {text}");
+        assert!(
+            text.to_lowercase().contains("homeopathy"),
+            "the article itself is kept: {text}"
+        );
     }
 
     #[test]
@@ -345,20 +416,29 @@ mod tests {
             <footer>Copyright someone somewhere always</footer></main></body></html>"#;
         let article = extract(html);
         let texts: Vec<_> = article.paragraphs.iter().map(|p| p.text.as_str()).collect();
-        assert_eq!(texts, ["Rivers carry water from the hills down to the sea."]);
+        assert_eq!(
+            texts,
+            ["Rivers carry water from the hills down to the sea."]
+        );
     }
 
     #[test]
     fn table_rows_read_as_one_line() {
         let html = "<main><table><tr><th>Boiling point</th><td>100 degrees Celsius at sea level</td></tr></table></main>";
         let article = extract(html);
-        assert_eq!(article.paragraphs[0].text, "Boiling point | 100 degrees Celsius at sea level");
+        assert_eq!(
+            article.paragraphs[0].text,
+            "Boiling point | 100 degrees Celsius at sea level"
+        );
     }
 
     #[test]
     fn inline_markup_does_not_break_words_or_paragraphs() {
         let html = "<main><p>Water is <b>H<sub>2</sub>O</b>, a <a href='x'>compound</a> of two elements.</p></main>";
-        assert_eq!(extract(html).paragraphs[0].text, "Water is H2O, a compound of two elements.");
+        assert_eq!(
+            extract(html).paragraphs[0].text,
+            "Water is H2O, a compound of two elements."
+        );
     }
 
     #[test]
@@ -368,17 +448,27 @@ mod tests {
         let article = extract(&html);
         assert!(article.paragraphs.len() > 1);
         for p in &article.paragraphs {
-            assert!(p.text.chars().count() <= MAX_PARAGRAPH_CHARS, "{}", p.text.len());
-            assert!(p.text.ends_with('.'), "split at a sentence end: {:?}", &p.text[p.text.len() - 10..]);
+            assert!(
+                p.text.chars().count() <= MAX_PARAGRAPH_CHARS,
+                "{}",
+                p.text.len()
+            );
+            assert!(
+                p.text.ends_with('.'),
+                "split at a sentence end: {:?}",
+                &p.text[p.text.len() - 10..]
+            );
             assert_eq!(p.heading.as_deref(), Some("Rivers"));
         }
     }
 
     #[test]
     fn a_page_with_no_body_text_has_no_paragraphs() {
-        assert!(extract("<html><head><title>Empty</title></head><body></body></html>").paragraphs.is_empty());
+        assert!(
+            extract("<html><head><title>Empty</title></head><body></body></html>")
+                .paragraphs
+                .is_empty()
+        );
         assert!(extract("").paragraphs.is_empty());
     }
 }
-
-

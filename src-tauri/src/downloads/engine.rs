@@ -98,7 +98,10 @@ impl Progress {
     }
 
     pub fn sha256(&self) -> Option<String> {
-        self.sha256.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.sha256
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     fn set_phase(&self, phase: Phase) {
@@ -135,9 +138,15 @@ enum Attempt {
     Complete,
     Cancelled,
     /// Worth trying again. `progressed` is true if any bytes arrived.
-    Transient { message: String, progressed: bool },
+    Transient {
+        message: String,
+        progressed: bool,
+    },
     /// Trying again will not help.
-    Permanent { message: String, keep_partial: bool },
+    Permanent {
+        message: String,
+        keep_partial: bool,
+    },
 }
 
 pub async fn run(
@@ -464,7 +473,11 @@ fn hash_file(path: &Path, cancel: &CancellationToken) -> std::io::Result<Option<
             Err(e) => return Err(e),
         }
     }
-    let hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     Ok(Some((hex, total)))
 }
 
@@ -589,7 +602,14 @@ mod tests {
 
     async fn run_job(s: &Setup) -> (Outcome, Progress) {
         let progress = Progress::default();
-        let outcome = run(&s.http, &s.job, &progress, &CancellationToken::new(), policy()).await;
+        let outcome = run(
+            &s.http,
+            &s.job,
+            &progress,
+            &CancellationToken::new(),
+            policy(),
+        )
+        .await;
         (outcome, progress)
     }
 
@@ -619,7 +639,10 @@ mod tests {
         let requests = s.server.file_requests();
         assert_eq!(requests.len(), 2, "{requests:?}");
         assert_eq!(requests[0], "-");
-        assert_eq!(requests[1], "bytes=70000-", "the retry asks only for the rest");
+        assert_eq!(
+            requests[1], "bytes=70000-",
+            "the retry asks only for the rest"
+        );
     }
 
     #[tokio::test]
@@ -687,7 +710,16 @@ mod tests {
         std::fs::write(&s.job.part_path, partial).unwrap();
 
         let (outcome, _) = run_job(&s).await;
-        assert!(matches!(outcome, Outcome::Failed { partial_kept: false, .. }), "{outcome:?}");
+        assert!(
+            matches!(
+                outcome,
+                Outcome::Failed {
+                    partial_kept: false,
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
         assert!(!s.job.part_path.exists());
     }
 
@@ -768,10 +800,8 @@ mod tests {
             }
             stopper.cancel();
         };
-        let (outcome, _) = tokio::join!(
-            run(&s.http, &s.job, &progress, &cancel, policy()),
-            watcher
-        );
+        let (outcome, _) =
+            tokio::join!(run(&s.http, &s.job, &progress, &cancel, policy()), watcher);
 
         assert_eq!(outcome, Outcome::Cancelled);
         assert_eq!(std::fs::metadata(&s.job.part_path).unwrap().len(), 60_000);
@@ -836,7 +866,10 @@ mod tests {
         else {
             panic!("expected a failure, got {outcome:?}");
         };
-        assert!(message.starts_with("Could not connect to the download server"), "{message}");
+        assert!(
+            message.starts_with("Could not connect to the download server"),
+            "{message}"
+        );
         assert!(partial_kept);
     }
 
@@ -856,15 +889,24 @@ mod tests {
     fn reads_content_range_headers() {
         assert_eq!(
             parse_content_range("bytes 0-15/14860863"),
-            Some(ContentRange { start: Some(0), total: Some(14_860_863) })
+            Some(ContentRange {
+                start: Some(0),
+                total: Some(14_860_863)
+            })
         );
         assert_eq!(
             parse_content_range("bytes 100-199/*"),
-            Some(ContentRange { start: Some(100), total: None })
+            Some(ContentRange {
+                start: Some(100),
+                total: None
+            })
         );
         assert_eq!(
             parse_content_range("bytes */1000"),
-            Some(ContentRange { start: None, total: Some(1000) })
+            Some(ContentRange {
+                start: None,
+                total: Some(1000)
+            })
         );
         assert_eq!(parse_content_range("items 0-1/2"), None);
         assert_eq!(parse_content_range("bytes garbage"), None);
@@ -875,8 +917,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("abc");
         std::fs::write(&path, b"abc").unwrap();
-        let (hash, len) = hash_file(&path, &CancellationToken::new()).unwrap().unwrap();
-        assert_eq!(hash, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let (hash, len) = hash_file(&path, &CancellationToken::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            hash,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
         assert_eq!(len, 3);
     }
 }

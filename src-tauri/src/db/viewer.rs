@@ -162,9 +162,8 @@ impl Db {
     /// The tabs that were open last time, in order.
     pub fn saved_tabs(&self) -> AppResult<Vec<SavedTab>> {
         self.with(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT library_id, path, title, active FROM tabs ORDER BY position",
-            )?;
+            let mut stmt =
+                conn.prepare("SELECT library_id, path, title, active FROM tabs ORDER BY position")?;
             let rows = stmt.query_map([], |row| {
                 Ok(SavedTab {
                     library_id: row.get(0)?,
@@ -207,7 +206,8 @@ mod tests {
         let db = Db::open_in_memory();
         let water = db.add_bookmark("lib-1", "A/Water", "Water").unwrap();
         db.add_bookmark("lib-1", "A/Fire", "Fire").unwrap();
-        db.add_bookmark("lib-2", "A/Water", "Water (other library)").unwrap();
+        db.add_bookmark("lib-2", "A/Water", "Water (other library)")
+            .unwrap();
 
         // Bookmarking the same page again renames it instead of duplicating it.
         let again = db.add_bookmark("lib-1", "A/Water", "Water, H2O").unwrap();
@@ -246,7 +246,12 @@ mod tests {
         for path in ["A/Water", "A/Fire", "A/Water"] {
             db.record_visit("lib", path, path).unwrap();
         }
-        let paths: Vec<_> = db.history(10).unwrap().into_iter().map(|h| h.path).collect();
+        let paths: Vec<_> = db
+            .history(10)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.path)
+            .collect();
         assert_eq!(paths, ["A/Water", "A/Fire", "A/Water"]);
         assert_eq!(db.history(2).unwrap().len(), 2);
     }
@@ -298,7 +303,11 @@ mod tests {
         let db = Db::open_in_memory();
         assert!(db.saved_tabs().unwrap().is_empty());
 
-        let first = vec![tab("A/One", false), tab("A/Two", true), tab("A/Three", false)];
+        let first = vec![
+            tab("A/One", false),
+            tab("A/Two", true),
+            tab("A/Three", false),
+        ];
         db.save_tabs(&first).unwrap();
         assert_eq!(db.saved_tabs().unwrap(), first);
 
@@ -313,8 +322,14 @@ mod tests {
     #[test]
     fn at_most_one_saved_tab_is_active() {
         let db = Db::open_in_memory();
-        db.save_tabs(&[tab("A/One", true), tab("A/Two", true)]).unwrap();
-        let active: Vec<_> = db.saved_tabs().unwrap().into_iter().map(|t| t.active).collect();
+        db.save_tabs(&[tab("A/One", true), tab("A/Two", true)])
+            .unwrap();
+        let active: Vec<_> = db
+            .saved_tabs()
+            .unwrap()
+            .into_iter()
+            .map(|t| t.active)
+            .collect();
         assert_eq!(active, [true, false]);
     }
 }

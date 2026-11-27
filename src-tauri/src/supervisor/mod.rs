@@ -222,9 +222,7 @@ impl Supervisor {
                 .set_status(&mut inner, ServiceState::Stopped, None, None, None);
             previous
         };
-        self.shared
-            .logs
-            .push(LogStream::Ember, "Stop requested.");
+        self.shared.logs.push(LogStream::Ember, "Stop requested.");
         let _ = tokio::time::timeout(STOP_WAIT, previous.task).await;
     }
 
@@ -331,7 +329,10 @@ async fn supervise(
     let mut process = match launcher.spawn(shared.logs.clone()) {
         Ok(process) => process,
         Err(error) => {
-            logs.push(LogStream::Ember, &format!("Could not start {name}: {error}"));
+            logs.push(
+                LogStream::Ember,
+                &format!("Could not start {name}: {error}"),
+            );
             shared.update_if_current(generation, |_| (ServiceState::Error, None, Some(error)));
             return;
         }

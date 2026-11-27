@@ -19,7 +19,10 @@ fn books_for(scope: SourceScope, libraries: &[Library], active_id: Option<&str>)
     let to_book = |library: &Library| {
         library.book_name.as_ref().map(|book_name| Book {
             library_id: library.id.clone(),
-            title: library.title.clone().unwrap_or_else(|| library.file_name.clone()),
+            title: library
+                .title
+                .clone()
+                .unwrap_or_else(|| library.file_name.clone()),
             book_name: book_name.clone(),
             has_fulltext_index: library.has_fulltext_index,
         })
@@ -32,7 +35,11 @@ fn books_for(scope: SourceScope, libraries: &[Library], active_id: Option<&str>)
             .filter(|library| Some(library.id.as_str()) == active_id)
             .filter_map(to_book)
             .collect(),
-        SourceScope::All => libraries.iter().filter(readable).filter_map(to_book).collect(),
+        SourceScope::All => libraries
+            .iter()
+            .filter(readable)
+            .filter_map(to_book)
+            .collect(),
     }
 }
 
@@ -89,7 +96,10 @@ mod tests {
     #[test]
     fn active_means_only_the_chosen_library() {
         let libraries = [library("a", Some("book_a")), library("b", Some("book_b"))];
-        assert_eq!(ids(&books_for(SourceScope::Active, &libraries, Some("b"))), ["b"]);
+        assert_eq!(
+            ids(&books_for(SourceScope::Active, &libraries, Some("b"))),
+            ["b"]
+        );
         assert!(books_for(SourceScope::Active, &libraries, None).is_empty());
     }
 
@@ -100,8 +110,17 @@ mod tests {
         let mut broken = library("broken", Some("book_x"));
         broken.error = Some("kiwix-serve could not read this archive.".to_owned());
         let not_served_yet = library("new", None);
-        let libraries = [library("a", Some("book_a")), missing, broken, not_served_yet, library("b", Some("book_b"))];
-        assert_eq!(ids(&books_for(SourceScope::All, &libraries, Some("a"))), ["a", "b"]);
+        let libraries = [
+            library("a", Some("book_a")),
+            missing,
+            broken,
+            not_served_yet,
+            library("b", Some("book_b")),
+        ];
+        assert_eq!(
+            ids(&books_for(SourceScope::All, &libraries, Some("a"))),
+            ["a", "b"]
+        );
     }
 
     #[test]

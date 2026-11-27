@@ -42,7 +42,8 @@ impl SseDecoder {
                     self.data.clear();
                 }
             } else if let Some(value) = line.strip_prefix("data:") {
-                self.data.push(value.strip_prefix(' ').unwrap_or(value).to_owned());
+                self.data
+                    .push(value.strip_prefix(' ').unwrap_or(value).to_owned());
             }
             // Comments (":…") and other fields (event, id, retry) are not used.
         }
@@ -156,7 +157,10 @@ mod tests {
         assert!(text.starts_with("Water is"), "{text}");
         assert!(text.len() > 20, "{text}");
         assert_eq!(
-            events.iter().filter(|e| matches!(e, StreamEvent::Finished(_))).count(),
+            events
+                .iter()
+                .filter(|e| matches!(e, StreamEvent::Finished(_)))
+                .count(),
             1
         );
         assert!(events.contains(&StreamEvent::Finished("stop".to_owned())));
@@ -168,7 +172,11 @@ mod tests {
         let whole = answer(&decode_all(&[RECORDED.as_bytes()]));
         for size in [1, 2, 3, 7, 64, 500] {
             let chunks: Vec<&[u8]> = RECORDED.as_bytes().chunks(size).collect();
-            assert_eq!(answer(&decode_all(&chunks)), whole, "cut every {size} bytes");
+            assert_eq!(
+                answer(&decode_all(&chunks)),
+                whole,
+                "cut every {size} bytes"
+            );
         }
     }
 
@@ -184,14 +192,18 @@ mod tests {
     #[test]
     fn handles_crlf_comments_and_events_split_over_several_data_lines() {
         let mut decoder = SseDecoder::default();
-        let events = decoder.feed(b": keep-alive\r\n\r\ndata: one\r\ndata: two\r\n\r\nevent: x\r\ndata:three\r\n\r\n");
+        let events = decoder.feed(
+            b": keep-alive\r\n\r\ndata: one\r\ndata: two\r\n\r\nevent: x\r\ndata:three\r\n\r\n",
+        );
         assert_eq!(events, ["one\ntwo", "three"]);
     }
 
     #[test]
     fn an_unfinished_event_is_held_back_until_its_blank_line() {
         let mut decoder = SseDecoder::default();
-        assert!(decoder.feed(b"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}").is_empty());
+        assert!(decoder
+            .feed(b"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}")
+            .is_empty());
         assert!(decoder.feed(b",\"finish_reason\":null}]}\n").is_empty());
         let events = decoder.feed(b"\n");
         assert_eq!(events.len(), 1);
@@ -208,7 +220,8 @@ mod tests {
             []
         );
         assert_eq!(
-            parse_event(r#"{"choices":[],"usage":{"completion_tokens":13,"prompt_tokens":22}}"#).unwrap(),
+            parse_event(r#"{"choices":[],"usage":{"completion_tokens":13,"prompt_tokens":22}}"#)
+                .unwrap(),
             []
         );
     }
@@ -216,7 +229,8 @@ mod tests {
     #[test]
     fn a_final_chunk_can_carry_both_text_and_the_finish_reason() {
         assert_eq!(
-            parse_event(r#"{"choices":[{"delta":{"content":"."},"finish_reason":"length"}]}"#).unwrap(),
+            parse_event(r#"{"choices":[{"delta":{"content":"."},"finish_reason":"length"}]}"#)
+                .unwrap(),
             [
                 StreamEvent::Delta(".".to_owned()),
                 StreamEvent::Finished("length".to_owned())
@@ -226,14 +240,18 @@ mod tests {
 
     #[test]
     fn an_error_inside_the_stream_is_reported_with_the_servers_words() {
-        let error = parse_event(r#"{"error":{"code":500,"message":"context size exceeded","type":"server_error"}}"#)
-            .unwrap_err();
+        let error = parse_event(
+            r#"{"error":{"code":500,"message":"context size exceeded","type":"server_error"}}"#,
+        )
+        .unwrap_err();
         assert_eq!(error, "context size exceeded");
     }
 
     #[test]
     fn garbage_is_an_error_not_a_panic() {
-        assert!(parse_event("{not json").unwrap_err().contains("could not be read"));
+        assert!(parse_event("{not json")
+            .unwrap_err()
+            .contains("could not be read"));
     }
 
     #[test]

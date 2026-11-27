@@ -162,7 +162,13 @@ impl Harness {
     }
 
     fn states(&self) -> Vec<ServiceState> {
-        let mut states: Vec<_> = self.history.lock().unwrap().iter().map(|s| s.state).collect();
+        let mut states: Vec<_> = self
+            .history
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.state)
+            .collect();
         states.dedup();
         states
     }
@@ -245,10 +251,16 @@ async fn start_twice_with_the_same_configuration_launches_once() {
     let a = Fake::new("a", 4001);
 
     assert_eq!(h.supervisor.start(a.launcher()), StartOutcome::Started);
-    assert_eq!(h.supervisor.start(a.launcher()), StartOutcome::AlreadyRunning);
+    assert_eq!(
+        h.supervisor.start(a.launcher()),
+        StartOutcome::AlreadyRunning
+    );
     a.become_ready();
     h.until(ServiceState::Ready).await;
-    assert_eq!(h.supervisor.start(a.launcher()), StartOutcome::AlreadyRunning);
+    assert_eq!(
+        h.supervisor.start(a.launcher()),
+        StartOutcome::AlreadyRunning
+    );
 
     settle().await;
     assert_eq!(a.spawned(), 1);
@@ -262,7 +274,10 @@ async fn stop_before_any_start_and_stop_twice_are_no_ops() {
     h.supervisor.stop().await;
     h.supervisor.stop().await;
     assert_eq!(h.state(), ServiceState::Stopped);
-    assert!(h.history.lock().unwrap().is_empty(), "nothing changed, nothing announced");
+    assert!(
+        h.history.lock().unwrap().is_empty(),
+        "nothing changed, nothing announced"
+    );
 
     let a = Fake::new("a", 4001);
     h.supervisor.start(a.launcher());
@@ -272,7 +287,11 @@ async fn stop_before_any_start_and_stop_twice_are_no_ops() {
     h.supervisor.stop().await;
     h.supervisor.stop().await;
     assert_eq!(h.state(), ServiceState::Stopped);
-    assert_eq!(a.killed(), 1, "the second stop must not kill anything again");
+    assert_eq!(
+        a.killed(),
+        1,
+        "the second stop must not kill anything again"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -364,7 +383,11 @@ async fn a_replaced_process_exiting_late_does_not_touch_the_new_one() {
         ],
         "no Error or Stopped may leak in from the old launch"
     );
-    assert_eq!(new.killed(), 0, "the old launch must not kill the new process");
+    assert_eq!(
+        new.killed(),
+        0,
+        "the old launch must not kill the new process"
+    );
     assert_eq!(old.killed(), 1);
 
     // The new launch still owns a working stop signal.
@@ -407,7 +430,11 @@ async fn an_old_process_that_is_slow_to_die_cannot_reset_the_new_state() {
     assert_eq!(new.killed(), 0);
 
     h.supervisor.stop().await;
-    assert_eq!(new.killed(), 1, "the current stop signal survived the old task");
+    assert_eq!(
+        new.killed(),
+        1,
+        "the current stop signal survived the old task"
+    );
 }
 
 #[tokio::test(start_paused = true)]

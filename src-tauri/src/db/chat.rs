@@ -129,7 +129,8 @@ pub struct ConversationSummary {
     pub message_count: u32,
 }
 
-const MESSAGE_COLUMNS: &str = "id, conversation_id, role, content, status, error, created_at, grounding";
+const MESSAGE_COLUMNS: &str =
+    "id, conversation_id, role, content, status, error, created_at, grounding";
 
 fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
     Ok(ChatMessage {
@@ -201,8 +202,9 @@ impl Db {
     /// Conversations, most recently used first.
     pub fn conversations(&self) -> AppResult<Vec<ConversationSummary>> {
         self.with(|conn| {
-            let mut stmt =
-                conn.prepare(&format!("{SUMMARY_QUERY} ORDER BY c.updated_at DESC, c.rowid DESC"))?;
+            let mut stmt = conn.prepare(&format!(
+                "{SUMMARY_QUERY} ORDER BY c.updated_at DESC, c.rowid DESC"
+            ))?;
             let rows = stmt.query_map([], read_summary)?;
             rows.collect()
         })
@@ -210,8 +212,12 @@ impl Db {
 
     pub fn conversation(&self, id: &str) -> AppResult<Option<ConversationSummary>> {
         self.with(|conn| {
-            conn.query_row(&format!("{SUMMARY_QUERY} WHERE c.id = ?1"), params![id], read_summary)
-                .optional()
+            conn.query_row(
+                &format!("{SUMMARY_QUERY} WHERE c.id = ?1"),
+                params![id],
+                read_summary,
+            )
+            .optional()
         })
     }
 
@@ -262,7 +268,10 @@ impl Db {
             .optional()
         })?;
         Ok(match conversation {
-            Some(conversation) => self.messages(&conversation)?.into_iter().find(|m| m.id == id),
+            Some(conversation) => self
+                .messages(&conversation)?
+                .into_iter()
+                .find(|m| m.id == id),
             None => None,
         })
     }
@@ -281,7 +290,10 @@ impl Db {
                 "UPDATE messages SET grounding = ?2 WHERE id = ?1",
                 params![message_id, grounding.as_str()],
             )?;
-            tx.execute("DELETE FROM message_sources WHERE message_id = ?1", params![message_id])?;
+            tx.execute(
+                "DELETE FROM message_sources WHERE message_id = ?1",
+                params![message_id],
+            )?;
             for source in sources {
                 tx.execute(
                     "INSERT INTO message_sources
@@ -315,7 +327,13 @@ impl Db {
             conn.execute(
                 "INSERT INTO messages (conversation_id, role, content, status, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![conversation_id, role.as_str(), content, status.as_str(), now],
+                params![
+                    conversation_id,
+                    role.as_str(),
+                    content,
+                    status.as_str(),
+                    now
+                ],
             )?;
             let id = conn.last_insert_rowid();
             conn.execute(
@@ -358,7 +376,10 @@ impl Db {
     /// off by the app closing. Keep what was written and mark it stopped.
     pub fn stop_interrupted_messages(&self) -> AppResult<usize> {
         self.with(|conn| {
-            conn.execute("UPDATE messages SET status = 'stopped' WHERE status = 'streaming'", [])
+            conn.execute(
+                "UPDATE messages SET status = 'stopped' WHERE status = 'streaming'",
+                [],
+            )
         })
     }
 }
@@ -372,14 +393,20 @@ mod tests {
         let db = Db::open_in_memory();
         db.create_conversation("c1", "Water").unwrap();
         let question = db
-            .add_message("c1", ChatRole::User, "What is water?", MessageStatus::Complete)
+            .add_message(
+                "c1",
+                ChatRole::User,
+                "What is water?",
+                MessageStatus::Complete,
+            )
             .unwrap();
         let answer = db
             .add_message("c1", ChatRole::Assistant, "", MessageStatus::Streaming)
             .unwrap();
         assert!(answer.id > question.id);
 
-        db.update_message(answer.id, "H2O.", MessageStatus::Complete, None).unwrap();
+        db.update_message(answer.id, "H2O.", MessageStatus::Complete, None)
+            .unwrap();
         let messages = db.messages("c1").unwrap();
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0], question);
@@ -394,14 +421,20 @@ mod tests {
         let db = Db::open_in_memory();
         db.create_conversation("old", "Old").unwrap();
         db.create_conversation("new", "New").unwrap();
-        db.add_message("new", ChatRole::User, "hi", MessageStatus::Complete).unwrap();
+        db.add_message("new", ChatRole::User, "hi", MessageStatus::Complete)
+            .unwrap();
         // Using the older conversation again moves it to the top.
         std::thread::sleep(std::time::Duration::from_millis(3));
-        db.add_message("old", ChatRole::User, "again", MessageStatus::Complete).unwrap();
-        db.add_message("old", ChatRole::Assistant, "ok", MessageStatus::Complete).unwrap();
+        db.add_message("old", ChatRole::User, "again", MessageStatus::Complete)
+            .unwrap();
+        db.add_message("old", ChatRole::Assistant, "ok", MessageStatus::Complete)
+            .unwrap();
 
         let listed = db.conversations().unwrap();
-        let shape: Vec<_> = listed.iter().map(|c| (c.id.as_str(), c.message_count)).collect();
+        let shape: Vec<_> = listed
+            .iter()
+            .map(|c| (c.id.as_str(), c.message_count))
+            .collect();
         assert_eq!(shape, [("old", 2), ("new", 1)]);
         assert!(listed[0].updated_at >= listed[0].created_at);
         assert_eq!(db.conversation("new").unwrap().unwrap().title, "New");
@@ -413,8 +446,10 @@ mod tests {
         let db = Db::open_in_memory();
         db.create_conversation("a", "A").unwrap();
         db.create_conversation("b", "B").unwrap();
-        db.add_message("a", ChatRole::User, "one", MessageStatus::Complete).unwrap();
-        db.add_message("b", ChatRole::User, "two", MessageStatus::Complete).unwrap();
+        db.add_message("a", ChatRole::User, "one", MessageStatus::Complete)
+            .unwrap();
+        db.add_message("b", ChatRole::User, "two", MessageStatus::Complete)
+            .unwrap();
 
         db.delete_conversation("a").unwrap();
         assert!(db.messages("a").unwrap().is_empty());
@@ -426,15 +461,25 @@ mod tests {
     #[test]
     fn a_message_cannot_be_added_to_a_conversation_that_does_not_exist() {
         let db = Db::open_in_memory();
-        assert!(db.add_message("ghost", ChatRole::User, "hi", MessageStatus::Complete).is_err());
+        assert!(db
+            .add_message("ghost", ChatRole::User, "hi", MessageStatus::Complete)
+            .is_err());
     }
 
     #[test]
     fn an_error_is_stored_with_whatever_text_was_written() {
         let db = Db::open_in_memory();
         db.create_conversation("c", "C").unwrap();
-        let answer = db.add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming).unwrap();
-        db.update_message(answer.id, "Half an", MessageStatus::Error, Some("connection lost")).unwrap();
+        let answer = db
+            .add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming)
+            .unwrap();
+        db.update_message(
+            answer.id,
+            "Half an",
+            MessageStatus::Error,
+            Some("connection lost"),
+        )
+        .unwrap();
         let stored = db.message(answer.id).unwrap().unwrap();
         assert_eq!(stored.content, "Half an");
         assert_eq!(stored.status, MessageStatus::Error);
@@ -456,16 +501,34 @@ mod tests {
     fn grounding_and_sources_come_back_with_the_conversation() {
         let db = Db::open_in_memory();
         db.create_conversation("c", "C").unwrap();
-        let question = db.add_message("c", ChatRole::User, "What is water?", MessageStatus::Complete).unwrap();
-        let answer = db.add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming).unwrap();
+        let question = db
+            .add_message(
+                "c",
+                ChatRole::User,
+                "What is water?",
+                MessageStatus::Complete,
+            )
+            .unwrap();
+        let answer = db
+            .add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming)
+            .unwrap();
         assert_eq!(answer.grounding, None);
 
-        db.set_grounding(answer.id, Grounding::Sources, &[source(2, "Ice"), source(1, "Water")]).unwrap();
+        db.set_grounding(
+            answer.id,
+            Grounding::Sources,
+            &[source(2, "Ice"), source(1, "Water")],
+        )
+        .unwrap();
         let messages = db.messages("c").unwrap();
         assert_eq!(messages[0].id, question.id);
         assert!(messages[0].sources.is_empty());
         assert_eq!(messages[1].grounding, Some(Grounding::Sources));
-        let titles: Vec<_> = messages[1].sources.iter().map(|s| (s.number, s.title.as_str())).collect();
+        let titles: Vec<_> = messages[1]
+            .sources
+            .iter()
+            .map(|s| (s.number, s.title.as_str()))
+            .collect();
         assert_eq!(titles, [(1, "Water"), (2, "Ice")], "in citation order");
         assert_eq!(db.message(answer.id).unwrap().unwrap(), messages[1]);
     }
@@ -474,9 +537,13 @@ mod tests {
     fn recording_grounding_again_replaces_the_sources() {
         let db = Db::open_in_memory();
         db.create_conversation("c", "C").unwrap();
-        let answer = db.add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming).unwrap();
-        db.set_grounding(answer.id, Grounding::Sources, &[source(1, "Water")]).unwrap();
-        db.set_grounding(answer.id, Grounding::NoneFound, &[]).unwrap();
+        let answer = db
+            .add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming)
+            .unwrap();
+        db.set_grounding(answer.id, Grounding::Sources, &[source(1, "Water")])
+            .unwrap();
+        db.set_grounding(answer.id, Grounding::NoneFound, &[])
+            .unwrap();
         let stored = db.message(answer.id).unwrap().unwrap();
         assert_eq!(stored.grounding, Some(Grounding::NoneFound));
         assert!(stored.sources.is_empty());
@@ -486,8 +553,11 @@ mod tests {
     fn deleting_a_conversation_deletes_its_sources() {
         let db = Db::open_in_memory();
         db.create_conversation("c", "C").unwrap();
-        let answer = db.add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming).unwrap();
-        db.set_grounding(answer.id, Grounding::Sources, &[source(1, "Water")]).unwrap();
+        let answer = db
+            .add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming)
+            .unwrap();
+        db.set_grounding(answer.id, Grounding::Sources, &[source(1, "Water")])
+            .unwrap();
         db.delete_conversation("c").unwrap();
         let left: i64 = db
             .with(|conn| conn.query_row("SELECT count(*) FROM message_sources", [], |r| r.get(0)))
@@ -499,13 +569,24 @@ mod tests {
     fn answers_cut_off_by_an_app_exit_become_stopped_and_keep_their_text() {
         let db = Db::open_in_memory();
         db.create_conversation("c", "C").unwrap();
-        let cut = db.add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming).unwrap();
-        db.update_message(cut.id, "Partly wr", MessageStatus::Streaming, None).unwrap();
-        let done = db.add_message("c", ChatRole::Assistant, "Done.", MessageStatus::Complete).unwrap();
+        let cut = db
+            .add_message("c", ChatRole::Assistant, "", MessageStatus::Streaming)
+            .unwrap();
+        db.update_message(cut.id, "Partly wr", MessageStatus::Streaming, None)
+            .unwrap();
+        let done = db
+            .add_message("c", ChatRole::Assistant, "Done.", MessageStatus::Complete)
+            .unwrap();
 
         assert_eq!(db.stop_interrupted_messages().unwrap(), 1);
         let cut = db.message(cut.id).unwrap().unwrap();
-        assert_eq!((cut.status, cut.content.as_str()), (MessageStatus::Stopped, "Partly wr"));
-        assert_eq!(db.message(done.id).unwrap().unwrap().status, MessageStatus::Complete);
+        assert_eq!(
+            (cut.status, cut.content.as_str()),
+            (MessageStatus::Stopped, "Partly wr")
+        );
+        assert_eq!(
+            db.message(done.id).unwrap().unwrap().status,
+            MessageStatus::Complete
+        );
     }
 }

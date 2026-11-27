@@ -214,12 +214,14 @@ mod tests {
     fn state_and_error_are_updated_together() {
         let db = Db::open_in_memory();
         db.insert_download(&new("a")).unwrap();
-        db.set_download_state("a", DownloadState::Failed, Some("connection reset")).unwrap();
+        db.set_download_state("a", DownloadState::Failed, Some("connection reset"))
+            .unwrap();
         let row = db.download("a").unwrap().unwrap();
         assert_eq!(row.state, DownloadState::Failed);
         assert_eq!(row.error.as_deref(), Some("connection reset"));
 
-        db.set_download_state("a", DownloadState::Downloading, None).unwrap();
+        db.set_download_state("a", DownloadState::Downloading, None)
+            .unwrap();
         let row = db.download("a").unwrap().unwrap();
         assert_eq!((row.state, row.error), (DownloadState::Downloading, None));
     }
@@ -241,8 +243,10 @@ mod tests {
         for id in ["running", "paused", "failed"] {
             db.insert_download(&new(id)).unwrap();
         }
-        db.set_download_state("paused", DownloadState::Paused, None).unwrap();
-        db.set_download_state("failed", DownloadState::Failed, Some("boom")).unwrap();
+        db.set_download_state("paused", DownloadState::Paused, None)
+            .unwrap();
+        db.set_download_state("failed", DownloadState::Failed, Some("boom"))
+            .unwrap();
 
         assert_eq!(db.pause_interrupted_downloads().unwrap(), 1);
         let states: Vec<_> = db
@@ -256,7 +260,11 @@ mod tests {
             [
                 ("running".to_owned(), DownloadState::Paused, None),
                 ("paused".to_owned(), DownloadState::Paused, None),
-                ("failed".to_owned(), DownloadState::Failed, Some("boom".to_owned())),
+                (
+                    "failed".to_owned(),
+                    DownloadState::Failed,
+                    Some("boom".to_owned())
+                ),
             ]
         );
     }

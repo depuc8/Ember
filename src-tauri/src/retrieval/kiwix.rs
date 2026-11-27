@@ -47,14 +47,27 @@ pub fn content_url(base: &str, book: &str, path: &str) -> String {
 /// MediaWiki pages that are not articles: portals, categories, help and the
 /// like. Some archives (Vikidia) include them, and they are navigation.
 const NON_ARTICLE_PREFIXES: &[&str] = &[
-    "Portal:", "Category:", "Template:", "Help:", "File:", "Special:", "Talk:", "User:",
-    "Wikipedia:", "Vikidia:", "Project:", "MediaWiki:", "Module:",
+    "Portal:",
+    "Category:",
+    "Template:",
+    "Help:",
+    "File:",
+    "Special:",
+    "Talk:",
+    "User:",
+    "Wikipedia:",
+    "Vikidia:",
+    "Project:",
+    "MediaWiki:",
+    "Module:",
 ];
 
 /// Whether a path is an article rather than a navigation page.
 pub fn is_article(path: &str) -> bool {
     let decoded = path.replace("%3A", ":").replace("%3a", ":");
-    !NON_ARTICLE_PREFIXES.iter().any(|prefix| decoded.starts_with(prefix))
+    !NON_ARTICLE_PREFIXES
+        .iter()
+        .any(|prefix| decoded.starts_with(prefix))
 }
 
 /// The articles in a search answer, best first. Links to other books, and
@@ -68,7 +81,10 @@ pub fn parse_search(xml: &str, book: &str) -> Result<Vec<Hit>, String> {
     let (mut title, mut link) = (String::new(), String::new());
 
     loop {
-        match reader.read_event().map_err(|e| format!("the search answer could not be read: {e}"))? {
+        match reader
+            .read_event()
+            .map_err(|e| format!("the search answer could not be read: {e}"))?
+        {
             Event::Start(start) => match start.local_name().as_ref() {
                 b"item" => {
                     in_item = true;
@@ -136,8 +152,8 @@ struct Suggestion {
 /// The articles in a suggestion answer. Its paths are not URL-encoded, so
 /// they are encoded here to match search links.
 pub fn parse_suggest(json: &str) -> Result<Vec<Hit>, String> {
-    let suggestions: Vec<Suggestion> =
-        serde_json::from_str(json).map_err(|e| format!("the suggestions could not be read: {e}"))?;
+    let suggestions: Vec<Suggestion> = serde_json::from_str(json)
+        .map_err(|e| format!("the suggestions could not be read: {e}"))?;
     Ok(suggestions
         .into_iter()
         .filter(|s| s.kind == "path" && s.path.as_deref().is_some_and(is_article))
@@ -172,7 +188,10 @@ mod tests {
     #[test]
     fn reads_a_recorded_search_answer() {
         let hits = parse_search(include_str!("fixtures/search_water_cycle.xml"), BOOK).unwrap();
-        let shape: Vec<_> = hits.iter().map(|h| (h.title.as_str(), h.path.as_str())).collect();
+        let shape: Vec<_> = hits
+            .iter()
+            .map(|h| (h.title.as_str(), h.path.as_str()))
+            .collect();
         assert_eq!(
             shape,
             [
@@ -191,7 +210,13 @@ mod tests {
             <link>/content/b/Rivers_%26_Seas</link><description>..</description>
             <book><title>Vikidia</title></book><wordCount>10</wordCount></item></channel></rss>"#;
         let hits = parse_search(xml, "b").unwrap();
-        assert_eq!(hits, [Hit { title: "Rivers & Seas".to_owned(), path: "Rivers_%26_Seas".to_owned() }]);
+        assert_eq!(
+            hits,
+            [Hit {
+                title: "Rivers & Seas".to_owned(),
+                path: "Rivers_%26_Seas".to_owned()
+            }]
+        );
     }
 
     #[test]
@@ -201,7 +226,10 @@ mod tests {
         assert!(!is_article("Category:Rivers"));
         assert!(is_article("Water"));
         assert!(is_article("Human_body"));
-        assert!(is_article("Star_Wars:_A_New_Hope"), "a colon later in a title is fine");
+        assert!(
+            is_article("Star_Wars:_A_New_Hope"),
+            "a colon later in a title is fine"
+        );
 
         let xml = r#"<rss><channel><item><title>Portal:Water</title><link>/content/b/Portal:Water</link></item>
             <item><title>Water</title><link>/content/b/Water</link></item></channel></rss>"#;
@@ -220,11 +248,17 @@ mod tests {
     #[test]
     fn reads_title_suggestions_and_encodes_their_paths() {
         let hits = parse_suggest(include_str!("fixtures/suggest_volcan.json")).unwrap();
-        let shape: Vec<_> = hits.iter().map(|h| (h.title.as_str(), h.path.as_str())).collect();
+        let shape: Vec<_> = hits
+            .iter()
+            .map(|h| (h.title.as_str(), h.path.as_str()))
+            .collect();
         // kiwix-serve writes these paths with underscores, which need no encoding.
         assert_eq!(
             shape,
-            [("Volcano", "Volcano"), ("List of active volcanos", "List_of_active_volcanos")]
+            [
+                ("Volcano", "Volcano"),
+                ("List of active volcanos", "List_of_active_volcanos")
+            ]
         );
     }
 
@@ -237,7 +271,12 @@ mod tests {
 
     #[test]
     fn builds_urls_with_every_word_and_the_book() {
-        let url = search_url("http://127.0.0.1:9", BOOK, &["water".to_owned(), "cycle".to_owned()], 8);
+        let url = search_url(
+            "http://127.0.0.1:9",
+            BOOK,
+            &["water".to_owned(), "cycle".to_owned()],
+            8,
+        );
         assert_eq!(
             url.as_str(),
             "http://127.0.0.1:9/search?books.name=vikidia_en_all_nopic_2026-09a&pattern=water+cycle&format=xml&pageLength=8"
@@ -246,6 +285,9 @@ mod tests {
             suggest_url("http://127.0.0.1:9", BOOK, "volcan", 5).as_str(),
             "http://127.0.0.1:9/suggest?content=vikidia_en_all_nopic_2026-09a&term=volcan&count=5"
         );
-        assert_eq!(content_url("http://h", "b", "A%20B"), "http://h/content/b/A%20B");
+        assert_eq!(
+            content_url("http://h", "b", "A%20B"),
+            "http://h/content/b/A%20B"
+        );
     }
 }

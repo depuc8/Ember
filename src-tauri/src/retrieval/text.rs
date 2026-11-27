@@ -11,14 +11,13 @@ const STOPWORDS: &[&str] = &[
     "are", "as", "at", "be", "because", "been", "before", "being", "below", "between", "both",
     "but", "by", "can", "could", "did", "do", "does", "doing", "down", "during", "each", "explain",
     "few", "for", "from", "further", "give", "had", "has", "have", "having", "he", "her", "here",
-    "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "know", "many",
-    "me", "more", "most", "much", "my", "no", "nor", "not", "of", "off", "on", "once", "only", "or",
-    "other",
-    "our", "out", "over", "own", "please", "same", "she", "should", "so", "some", "such", "tell",
-    "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
-    "through", "to", "too", "under", "until", "up", "us", "very", "was", "we", "were", "what",
-    "when", "where", "which", "while", "who", "whom", "why", "will", "with", "would", "you",
-    "your",
+    "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "know",
+    "many", "me", "more", "most", "much", "my", "no", "nor", "not", "of", "off", "on", "once",
+    "only", "or", "other", "our", "out", "over", "own", "please", "same", "she", "should", "so",
+    "some", "such", "tell", "than", "that", "the", "their", "them", "then", "there", "these",
+    "they", "this", "those", "through", "to", "too", "under", "until", "up", "us", "very", "was",
+    "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "will", "with",
+    "would", "you", "your",
 ];
 
 /// Split `text` into normalised terms, keeping stopwords.
@@ -65,7 +64,10 @@ pub fn keywords(text: &str) -> Vec<String> {
     };
 
     let mut seen = std::collections::HashSet::new();
-    chosen.into_iter().filter(|term| seen.insert(term.clone())).collect()
+    chosen
+        .into_iter()
+        .filter(|term| seen.insert(term.clone()))
+        .collect()
 }
 
 /// The words of `text` worth searching for, as written (not normalised),
@@ -81,7 +83,11 @@ pub fn search_words(text: &str) -> Vec<String> {
         .copied()
         .filter(|word| !is_stopword(&word.to_lowercase()) && word.chars().count() > 1)
         .collect();
-    let chosen = if meaningful.is_empty() { words } else { meaningful };
+    let chosen = if meaningful.is_empty() {
+        words
+    } else {
+        meaningful
+    };
     chosen
         .into_iter()
         .map(str::to_lowercase)
@@ -102,20 +108,30 @@ mod tests {
 
     #[test]
     fn splits_on_anything_that_is_not_a_letter_or_digit_and_lowercases() {
-        assert_eq!(tokens("H2O, the Water-cycle!"), ["h2o", "the", "water", "cycle"]);
+        assert_eq!(
+            tokens("H2O, the Water-cycle!"),
+            ["h2o", "the", "water", "cycle"]
+        );
         assert_eq!(tokens("  "), Vec::<String>::new());
     }
 
     #[test]
     fn letters_of_any_script_are_kept() {
-        assert_eq!(tokens("Ndzhavuko ya Xitsonga"), ["ndzhavuko", "ya", "xitsonga"]);
+        assert_eq!(
+            tokens("Ndzhavuko ya Xitsonga"),
+            ["ndzhavuko", "ya", "xitsonga"]
+        );
         assert_eq!(tokens("水 été Ωmega"), ["水", "été", "ωmega"]);
     }
 
     #[test]
     fn plurals_match_their_singular() {
         assert_eq!(tokens("rivers river"), ["river", "river"]);
-        assert_eq!(tokens("glass gas is"), ["glass", "gas", "is"], "short words and ss are left alone");
+        assert_eq!(
+            tokens("glass gas is"),
+            ["glass", "gas", "is"],
+            "short words and ss are left alone"
+        );
     }
 
     #[test]
@@ -128,8 +144,14 @@ mod tests {
     fn words_of_quantity_are_not_searched_for() {
         // Searching Vikidia for "much human body water" ranks Blood first;
         // without "much", Human body comes first.
-        assert_eq!(search_words("How much of the human body is water?"), ["human", "body", "water"]);
-        assert_eq!(keywords("How many legs does a spider have?"), ["leg", "spider"]);
+        assert_eq!(
+            search_words("How much of the human body is water?"),
+            ["human", "body", "water"]
+        );
+        assert_eq!(
+            keywords("How many legs does a spider have?"),
+            ["leg", "spider"]
+        );
         // "this" must not survive as "thi"; "always" becoming "alway" is fine,
         // since article text is normalised the same way.
         assert_eq!(keywords("Is this always true?"), ["alway", "true"]);
@@ -144,7 +166,10 @@ mod tests {
 
     #[test]
     fn search_words_keep_the_written_form() {
-        assert_eq!(search_words("How do Volcanoes erupt?"), ["volcanoes", "erupt"]);
+        assert_eq!(
+            search_words("How do Volcanoes erupt?"),
+            ["volcanoes", "erupt"]
+        );
         assert_eq!(search_words("mati ya nambu"), ["mati", "ya", "nambu"]);
         assert_eq!(search_words("what is it"), ["what", "is", "it"]);
     }

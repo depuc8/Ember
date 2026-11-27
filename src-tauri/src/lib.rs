@@ -271,8 +271,11 @@ fn init(app: &App) -> AppResult<Backend> {
     });
 
     let model = helpers.clone();
-    let (sources_handle, delta_handle, finished_handle) =
-        (app.handle().clone(), app.handle().clone(), app.handle().clone());
+    let (sources_handle, delta_handle, finished_handle) = (
+        app.handle().clone(),
+        app.handle().clone(),
+        app.handle().clone(),
+    );
     let chat = Chat::new(
         db.clone(),
         Arc::new(move || model.llm_endpoint()),

@@ -142,18 +142,25 @@ async fn serve(mut stream: TcpStream, state: Arc<State>) {
     }
     let request = String::from_utf8_lossy(&request).into_owned();
     let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
-    let range = request
-        .lines()
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("range").then(|| value.trim().to_owned())
-        });
+    let range = request.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("range")
+            .then(|| value.trim().to_owned())
+    });
 
     if path.ends_with(".sha256") {
         state.checksum_requests.fetch_add(1, Ordering::SeqCst);
         let published = state.sha256.lock().unwrap().clone();
         match published {
-            Some(hash) => respond(&mut stream, "200 OK", &[], format!("{hash}  book.zim\n").as_bytes()).await,
+            Some(hash) => {
+                respond(
+                    &mut stream,
+                    "200 OK",
+                    &[],
+                    format!("{hash}  book.zim\n").as_bytes(),
+                )
+                .await
+            }
             None => respond(&mut stream, "404 Not Found", &[], b"").await,
         }
         return;

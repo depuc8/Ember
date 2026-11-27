@@ -27,7 +27,9 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::db::{ChatMessage, ChatRole, ConversationSummary, Db, Grounding, MessageSource, MessageStatus};
+use crate::db::{
+    ChatMessage, ChatRole, ConversationSummary, Db, Grounding, MessageSource, MessageStatus,
+};
 use crate::error::{AppError, AppResult};
 use crate::helpers::LlmEndpoint;
 use crate::retrieval::{RetrievalParams, Source, SourceScope};
@@ -230,7 +232,9 @@ impl Chat {
 
     /// The conversation an answer is being written in, if any.
     pub fn answering(&self) -> Option<String> {
-        self.active().as_ref().map(|active| active.conversation_id.clone())
+        self.active()
+            .as_ref()
+            .map(|active| active.conversation_id.clone())
     }
 
     /// Ask `text` in a conversation, or in a new one if `conversation_id`
@@ -260,8 +264,18 @@ impl Chat {
             None => db.create_conversation(&new_id()?, &prompt::title_from(question))?,
         };
         let history = db.messages(&summary.id)?;
-        let asked = db.add_message(&summary.id, ChatRole::User, question, MessageStatus::Complete)?;
-        let answer = db.add_message(&summary.id, ChatRole::Assistant, "", MessageStatus::Streaming)?;
+        let asked = db.add_message(
+            &summary.id,
+            ChatRole::User,
+            question,
+            MessageStatus::Complete,
+        )?;
+        let answer = db.add_message(
+            &summary.id,
+            ChatRole::Assistant,
+            "",
+            MessageStatus::Streaming,
+        )?;
 
         let generation = self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let cancel = CancellationToken::new();
@@ -278,7 +292,8 @@ impl Chat {
                     question,
                     scope,
                 };
-                this.write_answer(generation, request, placeholder, &token).await;
+                this.write_answer(generation, request, placeholder, &token)
+                    .await;
             });
             *active = Some(Active {
                 generation,
@@ -344,7 +359,10 @@ impl Chat {
         let settings = (self.inner.settings)();
         let limits = retrieval_params(&settings, endpoint.context_size);
 
-        let end = match self.ground(&endpoint, &history, &question, scope, limits, cancel).await {
+        let end = match self
+            .ground(&endpoint, &history, &question, scope, limits, cancel)
+            .await
+        {
             None => Ok(StreamEnd::Cancelled),
             Some((grounding, sources)) => {
                 if let Err(e) = self.inner.db.set_grounding(answer.id, grounding, &sources) {
@@ -367,7 +385,8 @@ impl Chat {
                     &question,
                     prompt::prompt_budget(endpoint.context_size, settings.max_tokens),
                 );
-                self.stream(&endpoint, &messages, &settings, &answer, cancel, &mut text).await
+                self.stream(&endpoint, &messages, &settings, &answer, cancel, &mut text)
+                    .await
             }
         };
         let (status, error) = match end {
@@ -429,9 +448,10 @@ impl Chat {
             found = self.inner.finder.find(scope, &query, limits) => found,
         };
         Some(match found {
-            Ok(sources) if !sources.is_empty() => {
-                (Grounding::Sources, sources.into_iter().map(MessageSource::from).collect())
-            }
+            Ok(sources) if !sources.is_empty() => (
+                Grounding::Sources,
+                sources.into_iter().map(MessageSource::from).collect(),
+            ),
             Ok(_) => (Grounding::NoneFound, Vec::new()),
             Err(error) => {
                 eprintln!("ember: the library could not be searched: {error}");
@@ -442,7 +462,12 @@ impl Chat {
 
     /// Ask the model to turn a follow-up into a standalone search query.
     /// Falls back to the question as typed if that does not work out.
-    async fn rewrite_query(&self, endpoint: &LlmEndpoint, history: &[ChatMessage], question: &str) -> String {
+    async fn rewrite_query(
+        &self,
+        endpoint: &LlmEndpoint,
+        history: &[ChatMessage],
+        question: &str,
+    ) -> String {
         let body = serde_json::json!({
             "messages": prompt::rewrite_messages(history, question),
             "stream": false,
@@ -459,7 +484,9 @@ impl Chat {
         let reply = async {
             let response = request.await.ok()?.error_for_status().ok()?;
             let value: serde_json::Value = response.json().await.ok()?;
-            value["choices"][0]["message"]["content"].as_str().map(str::to_owned)
+            value["choices"][0]["message"]["content"]
+                .as_str()
+                .map(str::to_owned)
         };
         match tokio::time::timeout(REWRITE_TIMEOUT, reply).await {
             Ok(Some(reply)) => prompt::clean_rewrite(&reply, question),
@@ -541,10 +568,10 @@ impl Chat {
 
             if saved_at.elapsed() >= SAVE_INTERVAL {
                 saved_at = Instant::now();
-                let _ = self
-                    .inner
-                    .db
-                    .update_message(answer.id, text, MessageStatus::Streaming, None);
+                let _ =
+                    self.inner
+                        .db
+                        .update_message(answer.id, text, MessageStatus::Streaming, None);
             }
         }
     }
@@ -660,7 +687,8 @@ mod tests {
             let current = settings.clone();
             let sources = Arc::new(Mutex::new(Vec::new()));
             let events = Arc::new(Mutex::new(Vec::new()));
-            let (sources_sink, delta_sink, finished_sink) = (sources.clone(), deltas.clone(), finished.clone());
+            let (sources_sink, delta_sink, finished_sink) =
+                (sources.clone(), deltas.clone(), finished.clone());
             let (e1, e2, e3) = (events.clone(), events.clone(), events.clone());
             let chat = Chat::new(
                 db.clone(),
@@ -704,7 +732,10 @@ mod tests {
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            panic!("answer {count} never ended; got {:?}", self.finished.lock().unwrap());
+            panic!(
+                "answer {count} never ended; got {:?}",
+                self.finished.lock().unwrap()
+            );
         }
 
         async fn until(&self, what: &str, condition: impl Fn() -> bool) {
@@ -718,7 +749,12 @@ mod tests {
         }
 
         fn streamed_text(&self) -> String {
-            self.deltas.lock().unwrap().iter().map(|d| d.text.as_str()).collect()
+            self.deltas
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|d| d.text.as_str())
+                .collect()
         }
     }
 
@@ -727,7 +763,11 @@ mod tests {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Water", " is", " H2O", "."]));
 
-        let started = f.chat.send(None, "  What is water?  ", SourceScope::Off).await.unwrap();
+        let started = f
+            .chat
+            .send(None, "  What is water?  ", SourceScope::Off)
+            .await
+            .unwrap();
         assert_eq!(started.conversation.title, "What is water?");
         assert_eq!(started.question.content, "What is water?");
         assert_eq!(started.question.role, ChatRole::User);
@@ -739,8 +779,17 @@ mod tests {
         assert_eq!(answer.content, "Water is H2O.");
         assert_eq!(answer.status, MessageStatus::Complete);
         assert_eq!(answer.error, None);
-        assert_eq!(f.streamed_text(), "Water is H2O.", "the pieces add up to the answer");
-        assert!(f.deltas.lock().unwrap().iter().all(|d| d.message_id == answer.id));
+        assert_eq!(
+            f.streamed_text(),
+            "Water is H2O.",
+            "the pieces add up to the answer"
+        );
+        assert!(f
+            .deltas
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|d| d.message_id == answer.id));
 
         // It is all in the database.
         let stored = f.chat.conversation(&started.conversation.id).unwrap();
@@ -753,7 +802,11 @@ mod tests {
             shape,
             [
                 (ChatRole::User, "What is water?", MessageStatus::Complete),
-                (ChatRole::Assistant, "Water is H2O.", MessageStatus::Complete),
+                (
+                    ChatRole::Assistant,
+                    "Water is H2O.",
+                    MessageStatus::Complete
+                ),
             ]
         );
         assert_eq!(f.chat.answering(), None);
@@ -763,7 +816,10 @@ mod tests {
     async fn the_request_carries_the_key_the_instructions_and_the_question() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["ok"]));
-        f.chat.send(None, "What is water?", SourceScope::Off).await.unwrap();
+        f.chat
+            .send(None, "What is water?", SourceScope::Off)
+            .await
+            .unwrap();
         f.ended(1).await;
 
         let request = f.model.requests().remove(0);
@@ -782,7 +838,11 @@ mod tests {
     async fn a_follow_up_sends_the_earlier_turns_as_memory() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["H2O."]));
-        let first = f.chat.send(None, "What is water?", SourceScope::Off).await.unwrap();
+        let first = f
+            .chat
+            .send(None, "What is water?", SourceScope::Off)
+            .await
+            .unwrap();
         f.ended(1).await;
 
         f.model.reply(Reply::words(&["Frozen water."]));
@@ -800,7 +860,12 @@ mod tests {
             .unwrap()
             .iter()
             .skip(1)
-            .map(|m| (m["role"].as_str().unwrap().to_owned(), m["content"].as_str().unwrap().to_owned()))
+            .map(|m| {
+                (
+                    m["role"].as_str().unwrap().to_owned(),
+                    m["content"].as_str().unwrap().to_owned(),
+                )
+            })
             .collect();
         assert_eq!(
             sent,
@@ -816,13 +881,26 @@ mod tests {
     async fn stopping_ends_the_answer_at_once_and_keeps_what_was_written() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Water", " is"]).then_hang());
-        let started = f.chat.send(None, "What is water?", SourceScope::Off).await.unwrap();
-        f.until("two pieces have arrived", || f.streamed_text() == "Water is").await;
-        assert_eq!(f.chat.answering().as_deref(), Some(started.conversation.id.as_str()));
+        let started = f
+            .chat
+            .send(None, "What is water?", SourceScope::Off)
+            .await
+            .unwrap();
+        f.until("two pieces have arrived", || {
+            f.streamed_text() == "Water is"
+        })
+        .await;
+        assert_eq!(
+            f.chat.answering().as_deref(),
+            Some(started.conversation.id.as_str())
+        );
 
         let before = Instant::now();
         f.chat.stop(&started.conversation.id).await;
-        assert!(before.elapsed() < Duration::from_secs(2), "stop must not wait for the model");
+        assert!(
+            before.elapsed() < Duration::from_secs(2),
+            "stop must not wait for the model"
+        );
 
         // By the time stop returns, the final state is saved and announced.
         let stored = f.db.message(started.answer.id).unwrap().unwrap();
@@ -832,7 +910,10 @@ mod tests {
         assert_eq!(f.chat.answering(), None);
 
         // The model saw the connection close, which is what stops it generating.
-        f.until("the model noticed the disconnect", || f.model.disconnects() == 1).await;
+        f.until("the model noticed the disconnect", || {
+            f.model.disconnects() == 1
+        })
+        .await;
 
         // Stopping again, or stopping something else, is harmless.
         f.chat.stop(&started.conversation.id).await;
@@ -845,11 +926,19 @@ mod tests {
     async fn stopping_one_conversation_does_not_stop_another() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Still"]).then_hang());
-        let started = f.chat.send(None, "Question", SourceScope::Off).await.unwrap();
-        f.until("a piece has arrived", || f.streamed_text() == "Still").await;
+        let started = f
+            .chat
+            .send(None, "Question", SourceScope::Off)
+            .await
+            .unwrap();
+        f.until("a piece has arrived", || f.streamed_text() == "Still")
+            .await;
 
         f.chat.stop("a-different-conversation").await;
-        assert_eq!(f.chat.answering().as_deref(), Some(started.conversation.id.as_str()));
+        assert_eq!(
+            f.chat.answering().as_deref(),
+            Some(started.conversation.id.as_str())
+        );
         assert!(f.finished.lock().unwrap().is_empty());
         f.chat.stop_current().await;
     }
@@ -857,21 +946,39 @@ mod tests {
     #[tokio::test]
     async fn asking_again_stops_the_answer_in_progress_and_keeps_its_text() {
         let f = Fixture::new().await;
-        f.model.reply(Reply::words(&["First", " answer"]).then_hang());
-        let first = f.chat.send(None, "First question", SourceScope::Off).await.unwrap();
-        f.until("the first answer is under way", || f.streamed_text() == "First answer").await;
+        f.model
+            .reply(Reply::words(&["First", " answer"]).then_hang());
+        let first = f
+            .chat
+            .send(None, "First question", SourceScope::Off)
+            .await
+            .unwrap();
+        f.until("the first answer is under way", || {
+            f.streamed_text() == "First answer"
+        })
+        .await;
 
         f.model.reply(Reply::words(&["Second."]));
-        let second = f.chat.send(None, "Second question", SourceScope::Off).await.unwrap();
+        let second = f
+            .chat
+            .send(None, "Second question", SourceScope::Off)
+            .await
+            .unwrap();
         assert_ne!(second.conversation.id, first.conversation.id);
 
         let stopped = f.ended(1).await;
         assert_eq!(stopped.id, first.answer.id);
-        assert_eq!((stopped.status, stopped.content.as_str()), (MessageStatus::Stopped, "First answer"));
+        assert_eq!(
+            (stopped.status, stopped.content.as_str()),
+            (MessageStatus::Stopped, "First answer")
+        );
 
         let done = f.ended(2).await;
         assert_eq!(done.id, second.answer.id);
-        assert_eq!((done.status, done.content.as_str()), (MessageStatus::Complete, "Second."));
+        assert_eq!(
+            (done.status, done.content.as_str()),
+            (MessageStatus::Complete, "Second.")
+        );
         assert_eq!(f.chat.answering(), None);
     }
 
@@ -879,12 +986,20 @@ mod tests {
     async fn a_stopped_answer_is_remembered_in_the_next_question() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Water is"]).then_hang());
-        let started = f.chat.send(None, "What is water?", SourceScope::Off).await.unwrap();
-        f.until("a piece has arrived", || f.streamed_text() == "Water is").await;
+        let started = f
+            .chat
+            .send(None, "What is water?", SourceScope::Off)
+            .await
+            .unwrap();
+        f.until("a piece has arrived", || f.streamed_text() == "Water is")
+            .await;
         f.chat.stop(&started.conversation.id).await;
 
         f.model.reply(Reply::words(&["Sure."]));
-        f.chat.send(Some(&started.conversation.id), "Go on", SourceScope::Off).await.unwrap();
+        f.chat
+            .send(Some(&started.conversation.id), "Go on", SourceScope::Off)
+            .await
+            .unwrap();
         f.ended(2).await;
         let sent = &f.model.requests()[1].body["messages"];
         assert_eq!(sent[2]["role"], "assistant");
@@ -899,7 +1014,11 @@ mod tests {
             400,
             r#"{"error":{"code":400,"message":"the request exceeds the available context size","type":"exceed_context_size_error"}}"#,
         ));
-        let started = f.chat.send(None, "A question", SourceScope::Off).await.unwrap();
+        let started = f
+            .chat
+            .send(None, "A question", SourceScope::Off)
+            .await
+            .unwrap();
         let answer = f.ended(1).await;
 
         assert_eq!(answer.status, MessageStatus::Error);
@@ -917,28 +1036,59 @@ mod tests {
     async fn a_connection_that_drops_mid_answer_is_an_error_that_keeps_the_text() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Half", " an"]).then_drop());
-        f.chat.send(None, "A question", SourceScope::Off).await.unwrap();
+        f.chat
+            .send(None, "A question", SourceScope::Off)
+            .await
+            .unwrap();
         let answer = f.ended(1).await;
 
         assert_eq!(answer.status, MessageStatus::Error);
         assert_eq!(answer.content, "Half an");
-        assert!(answer.error.as_deref().unwrap().contains("before it was finished"), "{answer:?}");
+        assert!(
+            answer
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("before it was finished"),
+            "{answer:?}"
+        );
     }
 
     #[tokio::test]
     async fn a_failed_question_is_left_out_of_later_memory() {
         let f = Fixture::new().await;
         f.model.reply(Reply::error(500, "boom"));
-        let started = f.chat.send(None, "Failed question", SourceScope::Off).await.unwrap();
+        let started = f
+            .chat
+            .send(None, "Failed question", SourceScope::Off)
+            .await
+            .unwrap();
         let failed = f.ended(1).await;
-        assert_eq!(failed.error.as_deref(), Some("The language model answered 500 Internal Server Error."));
+        assert_eq!(
+            failed.error.as_deref(),
+            Some("The language model answered 500 Internal Server Error.")
+        );
 
         f.model.reply(Reply::words(&["Fine."]));
-        f.chat.send(Some(&started.conversation.id), "Second try", SourceScope::Off).await.unwrap();
+        f.chat
+            .send(
+                Some(&started.conversation.id),
+                "Second try",
+                SourceScope::Off,
+            )
+            .await
+            .unwrap();
         f.ended(2).await;
-        let sent = f.model.requests()[1].body["messages"].as_array().unwrap().clone();
+        let sent = f.model.requests()[1].body["messages"]
+            .as_array()
+            .unwrap()
+            .clone();
         let roles: Vec<_> = sent.iter().map(|m| m["role"].as_str().unwrap()).collect();
-        assert_eq!(roles, ["system", "user"], "the unanswered question is not repeated");
+        assert_eq!(
+            roles,
+            ["system", "user"],
+            "the unanswered question is not repeated"
+        );
         assert_eq!(sent[1]["content"], "Second try");
     }
 
@@ -946,11 +1096,19 @@ mod tests {
     async fn nothing_is_stored_when_the_model_is_not_running_or_the_question_is_empty() {
         let f = Fixture::new().await;
         f.ready.store(false, Ordering::SeqCst);
-        let error = f.chat.send(None, "Hello?", SourceScope::Off).await.unwrap_err();
+        let error = f
+            .chat
+            .send(None, "Hello?", SourceScope::Off)
+            .await
+            .unwrap_err();
         assert_eq!(error.to_string(), "The language model is not running.");
 
         f.ready.store(true, Ordering::SeqCst);
-        let error = f.chat.send(None, "   \n ", SourceScope::Off).await.unwrap_err();
+        let error = f
+            .chat
+            .send(None, "   \n ", SourceScope::Off)
+            .await
+            .unwrap_err();
         assert_eq!(error.to_string(), "Type a question first.");
 
         assert!(f.chat.conversations().unwrap().is_empty());
@@ -960,7 +1118,11 @@ mod tests {
     #[tokio::test]
     async fn asking_in_a_conversation_that_was_deleted_is_refused() {
         let f = Fixture::new().await;
-        let error = f.chat.send(Some("gone"), "Hello?", SourceScope::Off).await.unwrap_err();
+        let error = f
+            .chat
+            .send(Some("gone"), "Hello?", SourceScope::Off)
+            .await
+            .unwrap_err();
         assert_eq!(error.to_string(), "That conversation no longer exists.");
         assert!(f.chat.conversation("gone").is_err());
     }
@@ -969,8 +1131,13 @@ mod tests {
     async fn deleting_a_conversation_stops_its_answer_and_removes_everything() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Writing"]).then_hang());
-        let started = f.chat.send(None, "Question", SourceScope::Off).await.unwrap();
-        f.until("a piece has arrived", || f.streamed_text() == "Writing").await;
+        let started = f
+            .chat
+            .send(None, "Question", SourceScope::Off)
+            .await
+            .unwrap();
+        f.until("a piece has arrived", || f.streamed_text() == "Writing")
+            .await;
 
         f.chat.delete(&started.conversation.id).await.unwrap();
         assert_eq!(f.chat.answering(), None);
@@ -988,7 +1155,13 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         f.ended(2).await;
-        let titles: Vec<_> = f.chat.conversations().unwrap().into_iter().map(|c| c.title).collect();
+        let titles: Vec<_> = f
+            .chat
+            .conversations()
+            .unwrap()
+            .into_iter()
+            .map(|c| c.title)
+            .collect();
         assert_eq!(titles, ["Second topic", "First topic"]);
     }
 
@@ -1014,24 +1187,53 @@ mod tests {
         assert_eq!(answer.grounding, Some(Grounding::Off));
         assert!(answer.sources.is_empty());
         let request = &f.model.requests()[0];
-        assert_eq!(request.body["messages"][0]["content"], prompt::SYSTEM_PROMPT);
-        assert_eq!(f.db.message(started.answer.id).unwrap().unwrap().grounding, Some(Grounding::Off));
+        assert_eq!(
+            request.body["messages"][0]["content"],
+            prompt::SYSTEM_PROMPT
+        );
+        assert_eq!(
+            f.db.message(started.answer.id).unwrap().unwrap().grounding,
+            Some(Grounding::Off)
+        );
     }
 
     #[tokio::test]
     async fn found_sources_are_given_to_the_model_saved_and_announced_first() {
         let f = Fixture::new().await;
-        f.finds(Finding::Found(vec![found("Water", "An adult human is composed of 65% water.")]));
+        f.finds(Finding::Found(vec![found(
+            "Water",
+            "An adult human is composed of 65% water.",
+        )]));
         f.model.reply(Reply::words(&["About 65% [1]."]));
-        let started = f.chat.send(None, "How much of a human is water?", SourceScope::Active).await.unwrap();
+        let started = f
+            .chat
+            .send(None, "How much of a human is water?", SourceScope::Active)
+            .await
+            .unwrap();
         let answer = f.ended(1).await;
 
         // The first question is searched as typed: nothing to rewrite.
-        assert_eq!(f.asked(), [(SourceScope::Active, "How much of a human is water?".to_owned())]);
-        assert_eq!(f.model.requests().len(), 1, "no rewrite request for a first question");
+        assert_eq!(
+            f.asked(),
+            [(
+                SourceScope::Active,
+                "How much of a human is water?".to_owned()
+            )]
+        );
+        assert_eq!(
+            f.model.requests().len(),
+            1,
+            "no rewrite request for a first question"
+        );
 
-        let system = f.model.requests()[0].body["messages"][0]["content"].as_str().unwrap().to_owned();
-        assert!(system.contains("[1] Water (Vikidia)\nAn adult human is composed of 65% water."), "{system}");
+        let system = f.model.requests()[0].body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            system.contains("[1] Water (Vikidia)\nAn adult human is composed of 65% water."),
+            "{system}"
+        );
 
         assert_eq!(answer.grounding, Some(Grounding::Sources));
         assert_eq!(answer.content, "About 65% [1].");
@@ -1058,13 +1260,21 @@ mod tests {
         let f = Fixture::new().await;
         f.finds(Finding::Found(vec![found("Water", "Water is H2O.")]));
         f.model.reply(Reply::words(&["Water is H2O [1]."]));
-        let first = f.chat.send(None, "What is water?", SourceScope::All).await.unwrap();
+        let first = f
+            .chat
+            .send(None, "What is water?", SourceScope::All)
+            .await
+            .unwrap();
         f.ended(1).await;
 
         f.model.reply(Reply::completion("  \"ice frozen water\"\n"));
         f.model.reply(Reply::words(&["Ice is frozen water."]));
         f.chat
-            .send(Some(&first.conversation.id), "And what about ice?", SourceScope::All)
+            .send(
+                Some(&first.conversation.id),
+                "And what about ice?",
+                SourceScope::All,
+            )
             .await
             .unwrap();
         f.ended(2).await;
@@ -1081,7 +1291,10 @@ mod tests {
             .map(|m| m["content"].as_str().unwrap())
             .collect();
         assert_eq!(sent[1], "What is water?");
-        assert_eq!(sent[2], "Water is H2O.", "earlier citations are not shown to the rewrite");
+        assert_eq!(
+            sent[2], "Water is H2O.",
+            "earlier citations are not shown to the rewrite"
+        );
         assert_eq!(sent.last(), Some(&"And what about ice?"));
     }
 
@@ -1089,12 +1302,23 @@ mod tests {
     async fn if_the_rewrite_fails_the_question_is_searched_as_typed() {
         let f = Fixture::new().await;
         f.model.reply(Reply::words(&["Hi."]));
-        let first = f.chat.send(None, "What is water?", SourceScope::Active).await.unwrap();
+        let first = f
+            .chat
+            .send(None, "What is water?", SourceScope::Active)
+            .await
+            .unwrap();
         f.ended(1).await;
 
         f.model.reply(Reply::error(500, "boom"));
         f.model.reply(Reply::words(&["Ok."]));
-        f.chat.send(Some(&first.conversation.id), "And ice?", SourceScope::Active).await.unwrap();
+        f.chat
+            .send(
+                Some(&first.conversation.id),
+                "And ice?",
+                SourceScope::Active,
+            )
+            .await
+            .unwrap();
         f.ended(2).await;
         assert_eq!(f.asked()[1].1, "And ice?");
     }
@@ -1104,21 +1328,32 @@ mod tests {
         let f = Fixture::new().await;
         f.finds(Finding::Found(Vec::new()));
         f.model.reply(Reply::words(&["From what I know…"]));
-        f.chat.send(None, "Who won in 1066?", SourceScope::Active).await.unwrap();
+        f.chat
+            .send(None, "Who won in 1066?", SourceScope::Active)
+            .await
+            .unwrap();
         let answer = f.ended(1).await;
 
         assert_eq!(answer.grounding, Some(Grounding::NoneFound));
         assert!(answer.sources.is_empty());
         assert_eq!(answer.status, MessageStatus::Complete);
-        assert_eq!(f.model.requests()[0].body["messages"][0]["content"], prompt::SYSTEM_PROMPT);
+        assert_eq!(
+            f.model.requests()[0].body["messages"][0]["content"],
+            prompt::SYSTEM_PROMPT
+        );
     }
 
     #[tokio::test]
     async fn a_library_that_cannot_be_searched_still_gets_an_answer() {
         let f = Fixture::new().await;
-        f.finds(Finding::Fails("The library server is not running.".to_owned()));
+        f.finds(Finding::Fails(
+            "The library server is not running.".to_owned(),
+        ));
         f.model.reply(Reply::words(&["Answer."]));
-        f.chat.send(None, "Question", SourceScope::All).await.unwrap();
+        f.chat
+            .send(None, "Question", SourceScope::All)
+            .await
+            .unwrap();
         let answer = f.ended(1).await;
         assert_eq!(answer.grounding, Some(Grounding::Unavailable));
         assert_eq!(answer.content, "Answer.");
@@ -1128,8 +1363,13 @@ mod tests {
     async fn stopping_while_the_library_is_searched_ends_at_once() {
         let f = Fixture::new().await;
         f.finds(Finding::Hangs);
-        let started = f.chat.send(None, "Question", SourceScope::Active).await.unwrap();
-        f.until("the search has started", || !f.asked().is_empty()).await;
+        let started = f
+            .chat
+            .send(None, "Question", SourceScope::Active)
+            .await
+            .unwrap();
+        f.until("the search has started", || !f.asked().is_empty())
+            .await;
 
         let before = Instant::now();
         f.chat.stop(&started.conversation.id).await;
@@ -1153,7 +1393,10 @@ mod tests {
             ..Settings::default()
         };
         f.model.reply(Reply::words(&["Ok."]));
-        f.chat.send(None, "Question", SourceScope::Active).await.unwrap();
+        f.chat
+            .send(None, "Question", SourceScope::Active)
+            .await
+            .unwrap();
         f.ended(1).await;
 
         let body = &f.model.requests()[0].body;
@@ -1167,10 +1410,17 @@ mod tests {
     #[test]
     fn sources_never_take_more_than_three_fifths_of_the_prompt() {
         let roomy = retrieval_params(&Settings::default(), 8192);
-        assert_eq!(roomy.budget_chars, MAX_SOURCE_CHARS, "a large window gets the full allowance");
+        assert_eq!(
+            roomy.budget_chars, MAX_SOURCE_CHARS,
+            "a large window gets the full allowance"
+        );
         assert_eq!(roomy.max_articles, 5);
 
-        let small = Settings { context_size: 2048, max_tokens: 512, ..Settings::default() };
+        let small = Settings {
+            context_size: 2048,
+            max_tokens: 512,
+            ..Settings::default()
+        };
         let tight = retrieval_params(&small, 2048);
         let room = prompt::prompt_budget(2048, 512);
         assert_eq!(tight.budget_chars, room * 3 / 5);

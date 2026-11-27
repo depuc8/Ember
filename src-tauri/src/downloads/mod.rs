@@ -166,7 +166,9 @@ impl Downloads {
             )));
         }
         // Find out now, not after a long download, that it could not be listed.
-        self.inner.libraries.check_name_is_free(&target, &request.id)?;
+        self.inner
+            .libraries
+            .check_name_is_free(&target, &request.id)?;
         std::fs::create_dir_all(&dest_dir)?;
 
         db.insert_download(&NewDownload {
@@ -355,11 +357,10 @@ impl Downloads {
     /// Store the size and checksum learned from the server, so a later
     /// resume does not have to ask again.
     fn remember_facts(&self, id: &str, progress: &Progress) {
-        let _ = self.inner.db.set_download_facts(
-            id,
-            progress.total(),
-            progress.sha256().as_deref(),
-        );
+        let _ =
+            self.inner
+                .db
+                .set_download_facts(id, progress.total(), progress.sha256().as_deref());
     }
 }
 
@@ -458,8 +459,13 @@ mod tests {
             paths.ensure_dirs().unwrap();
             let db = Arc::new(Db::open_in_memory());
             let helpers = Arc::new(
-                Helpers::new(paths.clone(), db.clone(), Handle::current(), |_: &ServiceStatus| {})
-                    .unwrap(),
+                Helpers::new(
+                    paths.clone(),
+                    db.clone(),
+                    Handle::current(),
+                    |_: &ServiceStatus| {},
+                )
+                .unwrap(),
             );
             let libraries = Arc::new(Libraries::new(db.clone(), helpers, paths, || {}));
             let progress = Arc::new(Mutex::new(Vec::new()));
@@ -517,7 +523,10 @@ mod tests {
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            panic!("timed out waiting until {what}; downloads: {:?}", self.downloads.list());
+            panic!(
+                "timed out waiting until {what}; downloads: {:?}",
+                self.downloads.list()
+            );
         }
 
         async fn until_gone(&self) {
@@ -564,7 +573,10 @@ mod tests {
         assert_eq!(info.total_bytes, Some(150_000));
         assert_eq!(info.error, None);
         // The checksum learned before the pause is kept for the resume.
-        assert_eq!(f.db.download("book-1").unwrap().unwrap().sha256, Some(f.server.sha256()));
+        assert_eq!(
+            f.db.download("book-1").unwrap().unwrap().sha256,
+            Some(f.server.sha256())
+        );
 
         f.server.release();
         f.downloads.resume("book-1").unwrap();
@@ -576,7 +588,11 @@ mod tests {
             f.server.content()
         );
         let requests = f.server.file_requests();
-        assert_eq!(requests, ["-", "bytes=50000-"], "one resume, from the right offset");
+        assert_eq!(
+            requests,
+            ["-", "bytes=50000-"],
+            "one resume, from the right offset"
+        );
         assert_eq!(f.server.checksum_requests(), 1);
     }
 
@@ -627,7 +643,10 @@ mod tests {
         f.server.inject(Fault::Status(503));
         f.server.inject(Fault::Status(503));
         f.downloads.start(&f.request()).unwrap();
-        f.until("the download fails", || f.status() == Some(DownloadStatus::Failed)).await;
+        f.until("the download fails", || {
+            f.status() == Some(DownloadStatus::Failed)
+        })
+        .await;
 
         let info = &f.downloads.list().unwrap()[0];
         assert!(info.error.as_deref().unwrap().contains("503"), "{info:?}");
@@ -646,10 +665,16 @@ mod tests {
         let f = Fixture::new(60_000).await;
         f.server.publish_sha256(Some("0".repeat(64)));
         f.downloads.start(&f.request()).unwrap();
-        f.until("the download fails", || f.status() == Some(DownloadStatus::Failed)).await;
+        f.until("the download fails", || {
+            f.status() == Some(DownloadStatus::Failed)
+        })
+        .await;
 
         let info = &f.downloads.list().unwrap()[0];
-        assert!(info.error.as_deref().unwrap().contains("checksum"), "{info:?}");
+        assert!(
+            info.error.as_deref().unwrap().contains("checksum"),
+            "{info:?}"
+        );
         assert_eq!(info.downloaded_bytes, 0);
         assert!(!f.part().exists());
         assert!(!f.folder().join("book.zim").exists());
@@ -662,7 +687,10 @@ mod tests {
         f.server.inject(Fault::StallAfter(10_000));
         f.downloads.start(&f.request()).unwrap();
         let again = f.downloads.start(&f.request()).unwrap_err();
-        assert_eq!(again.to_string(), "That archive is already being downloaded.");
+        assert_eq!(
+            again.to_string(),
+            "That archive is already being downloaded."
+        );
         f.downloads.cancel("book-1").await.unwrap();
         f.server.release();
 
@@ -671,7 +699,10 @@ mod tests {
         let clash = f.downloads.start(&f.request()).unwrap_err();
         assert!(clash.to_string().contains("already exists"), "{clash}");
         assert!(f.downloads.list().unwrap().is_empty());
-        assert!(f.server.file_requests().len() <= 1, "nothing was requested for the refused ones");
+        assert!(
+            f.server.file_requests().len() <= 1,
+            "nothing was requested for the refused ones"
+        );
     }
 
     #[tokio::test]
@@ -685,7 +716,10 @@ mod tests {
         let mut request = f.request();
         request.id = f.libraries.list().unwrap().libraries[0].id.clone();
         let error = f.downloads.start(&request).unwrap_err();
-        assert_eq!(error.to_string(), "That archive is already in your library.");
+        assert_eq!(
+            error.to_string(),
+            "That archive is already in your library."
+        );
     }
 
     #[tokio::test]
@@ -702,7 +736,10 @@ mod tests {
         f.downloads.shutdown().await;
         assert_eq!(std::fs::metadata(f.part()).unwrap().len(), 50_000);
         // What was learned from the server is kept for the resume.
-        assert_eq!(f.db.download("book-1").unwrap().unwrap().sha256, Some(f.server.sha256()));
+        assert_eq!(
+            f.db.download("book-1").unwrap().unwrap().sha256,
+            Some(f.server.sha256())
+        );
 
         // The next launch creates a new manager over the same database.
         let next = Downloads::new(
@@ -748,7 +785,11 @@ mod tests {
         .await;
 
         let seen = f.progress.lock().unwrap().clone();
-        let at_stall = seen.iter().rev().find(|info| info.downloaded_bytes == 50_000).unwrap();
+        let at_stall = seen
+            .iter()
+            .rev()
+            .find(|info| info.downloaded_bytes == 50_000)
+            .unwrap();
         assert_eq!(at_stall.status, DownloadStatus::Downloading);
         assert_eq!(at_stall.total_bytes, Some(150_000));
         assert_eq!(at_stall.id, "book-1");

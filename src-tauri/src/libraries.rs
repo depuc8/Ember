@@ -228,7 +228,10 @@ impl Libraries {
             book_name: meta.as_ref().map(|m| m.book_name.clone()),
             title: meta.as_ref().map(|m| m.title.clone()),
             description: meta.as_ref().map(|m| m.description.clone()),
-            languages: meta.as_ref().map(|m| m.languages.clone()).unwrap_or_default(),
+            languages: meta
+                .as_ref()
+                .map(|m| m.languages.clone())
+                .unwrap_or_default(),
             category: meta.as_ref().map(|m| m.category.clone()),
             creator: meta.as_ref().map(|m| m.creator.clone()),
             publisher: meta.as_ref().map(|m| m.publisher.clone()),
@@ -305,11 +308,10 @@ impl Libraries {
     /// so two listed archives cannot share one.
     pub(crate) fn check_name_is_free(&self, path: &Path, id: &str) -> AppResult<()> {
         let stem = path.file_stem();
-        let clash = self
-            .db
-            .all_libraries()?
-            .into_iter()
-            .find(|row| !row.ignored && row.id != id && Path::new(&row.path).file_stem() == stem);
+        let clash =
+            self.db.all_libraries()?.into_iter().find(|row| {
+                !row.ignored && row.id != id && Path::new(&row.path).file_stem() == stem
+            });
         match clash {
             None => Ok(()),
             Some(row) => Err(AppError::msg(format!(
@@ -473,8 +475,13 @@ mod tests {
             paths.ensure_dirs().unwrap();
             let db = Arc::new(Db::open_in_memory());
             let helpers = Arc::new(
-                Helpers::new(paths.clone(), db.clone(), Handle::current(), |_: &ServiceStatus| {})
-                    .unwrap(),
+                Helpers::new(
+                    paths.clone(),
+                    db.clone(),
+                    Handle::current(),
+                    |_: &ServiceStatus| {},
+                )
+                .unwrap(),
             );
             let changes = Arc::new(AtomicUsize::new(0));
             let counter = changes.clone();
@@ -513,7 +520,14 @@ mod tests {
         bytes.extend_from_slice(&[0u8; 64]);
         std::fs::write(path, bytes).unwrap();
         let h = format!("{seed:02x}");
-        format!("{}-{}-{}-{}-{}", h.repeat(4), h.repeat(2), h.repeat(2), h.repeat(2), h.repeat(6))
+        format!(
+            "{}-{}-{}-{}-{}",
+            h.repeat(4),
+            h.repeat(2),
+            h.repeat(2),
+            h.repeat(2),
+            h.repeat(6)
+        )
     }
 
     #[tokio::test]
@@ -522,7 +536,11 @@ mod tests {
         let path = f.elsewhere().join("wikipedia_en_all_maxi_2026-01.zim");
         let id = write_zim(&path, 0xab);
 
-        let added = f.libraries.add_file(&path, LibrarySource::File).await.unwrap();
+        let added = f
+            .libraries
+            .add_file(&path, LibrarySource::File)
+            .await
+            .unwrap();
         assert_eq!(added.id, id);
         assert_eq!(added.path, path.display().to_string());
         assert_eq!(added.file_name, "wikipedia_en_all_maxi_2026-01.zim");
@@ -556,7 +574,11 @@ mod tests {
         assert!(error.contains("not a ZIM archive"), "{error}");
 
         let missing = f.elsewhere().join("missing.zim");
-        assert!(f.libraries.add_file(&missing, LibrarySource::File).await.is_err());
+        assert!(f
+            .libraries
+            .add_file(&missing, LibrarySource::File)
+            .await
+            .is_err());
         assert!(f.ids().is_empty());
         assert_eq!(f.changes.load(Ordering::SeqCst), 0);
     }
@@ -566,15 +588,32 @@ mod tests {
         let f = Fixture::new();
         let first = f.elsewhere().join("a.zim");
         write_zim(&first, 1);
-        f.libraries.add_file(&first, LibrarySource::File).await.unwrap();
+        f.libraries
+            .add_file(&first, LibrarySource::File)
+            .await
+            .unwrap();
 
-        let again = f.libraries.add_file(&first, LibrarySource::File).await.unwrap_err();
-        assert_eq!(again.to_string(), "That archive is already in your library.");
+        let again = f
+            .libraries
+            .add_file(&first, LibrarySource::File)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            again.to_string(),
+            "That archive is already in your library."
+        );
 
         let copy = f.elsewhere().join("copy-of-a.zim");
         write_zim(&copy, 1);
-        let error = f.libraries.add_file(&copy, LibrarySource::File).await.unwrap_err();
-        assert!(error.to_string().contains("already in your library, as"), "{error}");
+        let error = f
+            .libraries
+            .add_file(&copy, LibrarySource::File)
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("already in your library, as"),
+            "{error}"
+        );
         assert_eq!(f.ids().len(), 1);
     }
 
@@ -583,13 +622,20 @@ mod tests {
         let f = Fixture::new();
         let first = f.elsewhere().join("wiki.zim");
         write_zim(&first, 1);
-        f.libraries.add_file(&first, LibrarySource::File).await.unwrap();
+        f.libraries
+            .add_file(&first, LibrarySource::File)
+            .await
+            .unwrap();
 
         let other_dir = f.dir.path().join("other");
         std::fs::create_dir_all(&other_dir).unwrap();
         let second = other_dir.join("wiki.zim");
         write_zim(&second, 2);
-        let error = f.libraries.add_file(&second, LibrarySource::File).await.unwrap_err();
+        let error = f
+            .libraries
+            .add_file(&second, LibrarySource::File)
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("same file name"), "{error}");
         assert_eq!(f.ids().len(), 1);
     }
@@ -620,7 +666,10 @@ mod tests {
         let f = Fixture::new();
         let path = f.elsewhere().join("a.zim");
         let id = write_zim(&path, 1);
-        f.libraries.add_file(&path, LibrarySource::File).await.unwrap();
+        f.libraries
+            .add_file(&path, LibrarySource::File)
+            .await
+            .unwrap();
 
         let error = f.libraries.remove(&id, true).await.unwrap_err();
         assert!(error.to_string().contains("only deletes"), "{error}");
@@ -631,7 +680,10 @@ mod tests {
         assert!(path.is_file());
 
         // It can simply be added again.
-        f.libraries.add_file(&path, LibrarySource::File).await.unwrap();
+        f.libraries
+            .add_file(&path, LibrarySource::File)
+            .await
+            .unwrap();
         assert_eq!(f.ids(), [id]);
     }
 
@@ -644,7 +696,11 @@ mod tests {
         std::fs::write(f.own_folder().join("broken.zim"), b"nope").unwrap();
 
         assert_eq!(f.libraries.scan_folders().unwrap(), 1);
-        assert_eq!(f.libraries.scan_folders().unwrap(), 0, "scanning twice adds nothing");
+        assert_eq!(
+            f.libraries.scan_folders().unwrap(),
+            0,
+            "scanning twice adds nothing"
+        );
         let listed = f.libraries.list().unwrap().libraries;
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].source, LibrarySource::Folder);
@@ -670,7 +726,10 @@ mod tests {
         assert!(f.ids().is_empty(), "the scan must not list it again");
 
         // Adding it by hand brings it back.
-        f.libraries.add_file(&path, LibrarySource::File).await.unwrap();
+        f.libraries
+            .add_file(&path, LibrarySource::File)
+            .await
+            .unwrap();
         assert_eq!(f.ids(), [id]);
     }
 
@@ -679,7 +738,10 @@ mod tests {
         let f = Fixture::new();
         let old = f.elsewhere().join("a.zim");
         let id = write_zim(&old, 1);
-        f.libraries.add_file(&old, LibrarySource::File).await.unwrap();
+        f.libraries
+            .add_file(&old, LibrarySource::File)
+            .await
+            .unwrap();
 
         let new = f.own_folder().join("a.zim");
         std::fs::rename(&old, &new).unwrap();
@@ -727,9 +789,26 @@ mod tests {
         write_zim(&kcg, 1);
         write_zim(&med, 2);
         let bad_id = write_zim(&bad, 3);
-        f.libraries.db.insert_library("3e2460aa-0edf-7448-5221-3f00d30cd557", &kcg.display().to_string(), LibrarySource::File).unwrap();
-        f.libraries.db.insert_library("71b38aa8-a034-4525-b24f-77ada19c76a6", &med.display().to_string(), LibrarySource::File).unwrap();
-        f.libraries.db.insert_library(&bad_id, &bad.display().to_string(), LibrarySource::File).unwrap();
+        f.libraries
+            .db
+            .insert_library(
+                "3e2460aa-0edf-7448-5221-3f00d30cd557",
+                &kcg.display().to_string(),
+                LibrarySource::File,
+            )
+            .unwrap();
+        f.libraries
+            .db
+            .insert_library(
+                "71b38aa8-a034-4525-b24f-77ada19c76a6",
+                &med.display().to_string(),
+                LibrarySource::File,
+            )
+            .unwrap();
+        f.libraries
+            .db
+            .insert_library(&bad_id, &bad.display().to_string(), LibrarySource::File)
+            .unwrap();
 
         let feed = opds::parse_feed(include_str!("opds/fixtures/local_entries.xml")).unwrap();
         f.libraries.apply_feed(&feed).unwrap();
@@ -740,7 +819,10 @@ mod tests {
         assert_eq!(wikipedia.languages, ["kcg"]);
         assert_eq!(wikipedia.article_count, Some(2625));
         assert_eq!(wikipedia.has_fulltext_index, Some(true));
-        assert_eq!(wikipedia.book_name.as_deref(), Some("wikipedia_kcg_all_maxi_2026-07"));
+        assert_eq!(
+            wikipedia.book_name.as_deref(),
+            Some("wikipedia_kcg_all_maxi_2026-07")
+        );
         assert!(wikipedia.metadata_at.is_some());
         assert_eq!(wikipedia.error, None);
 

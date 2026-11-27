@@ -50,7 +50,9 @@ impl Settings {
     /// Check every value, saying what is wrong with the first bad one.
     pub fn validate(&self) -> Result<(), String> {
         if !CONTEXT_SIZES.contains(&self.context_size) {
-            return Err(format!("The context size must be one of {CONTEXT_SIZES:?}."));
+            return Err(format!(
+                "The context size must be one of {CONTEXT_SIZES:?}."
+            ));
         }
         if !(0.0..=2.0).contains(&self.temperature) || self.temperature.is_nan() {
             return Err("The temperature must be between 0 and 2.".to_owned());
@@ -81,7 +83,9 @@ impl Settings {
         let defaults = Self::default();
         let read = |key: &str| -> AppResult<Option<String>> { db.get_setting(key) };
         let number = |key: &str| -> AppResult<Option<f64>> {
-            Ok(read(key)?.and_then(|value| value.parse::<f64>().ok()).filter(|n| n.is_finite()))
+            Ok(read(key)?
+                .and_then(|value| value.parse::<f64>().ok())
+                .filter(|n| n.is_finite()))
         };
         let settings = Self {
             context_size: number(keys::CONTEXT_SIZE)?.map_or(defaults.context_size, |n| n as u32),
@@ -90,7 +94,11 @@ impl Settings {
             max_tokens: number(keys::MAX_TOKENS)?.map_or(defaults.max_tokens, |n| n as u32),
             max_sources: number(keys::MAX_SOURCES)?.map_or(defaults.max_sources, |n| n as u32),
         };
-        Ok(if settings.validate().is_ok() { settings } else { defaults })
+        Ok(if settings.validate().is_ok() {
+            settings
+        } else {
+            defaults
+        })
     }
 
     /// Store the settings, refusing invalid ones.
@@ -134,20 +142,73 @@ mod tests {
     fn invalid_settings_are_refused_with_a_reason_and_not_stored() {
         let db = Db::open_in_memory();
         let cases = [
-            (Settings { context_size: 5000, ..Settings::default() }, "context size"),
-            (Settings { temperature: 3.0, ..Settings::default() }, "temperature"),
-            (Settings { temperature: f32::NAN, ..Settings::default() }, "temperature"),
-            (Settings { top_p: 0.0, ..Settings::default() }, "Top p"),
-            (Settings { max_tokens: 10, ..Settings::default() }, "answer length"),
-            (Settings { context_size: 2048, max_tokens: 2000, ..Settings::default() }, "half the context"),
-            (Settings { max_sources: 0, ..Settings::default() }, "number of sources"),
-            (Settings { max_sources: 11, ..Settings::default() }, "number of sources"),
+            (
+                Settings {
+                    context_size: 5000,
+                    ..Settings::default()
+                },
+                "context size",
+            ),
+            (
+                Settings {
+                    temperature: 3.0,
+                    ..Settings::default()
+                },
+                "temperature",
+            ),
+            (
+                Settings {
+                    temperature: f32::NAN,
+                    ..Settings::default()
+                },
+                "temperature",
+            ),
+            (
+                Settings {
+                    top_p: 0.0,
+                    ..Settings::default()
+                },
+                "Top p",
+            ),
+            (
+                Settings {
+                    max_tokens: 10,
+                    ..Settings::default()
+                },
+                "answer length",
+            ),
+            (
+                Settings {
+                    context_size: 2048,
+                    max_tokens: 2000,
+                    ..Settings::default()
+                },
+                "half the context",
+            ),
+            (
+                Settings {
+                    max_sources: 0,
+                    ..Settings::default()
+                },
+                "number of sources",
+            ),
+            (
+                Settings {
+                    max_sources: 11,
+                    ..Settings::default()
+                },
+                "number of sources",
+            ),
         ];
         for (settings, reason) in cases {
             let error = settings.save(&db).unwrap_err().to_string();
             assert!(error.contains(reason), "{settings:?}: {error}");
         }
-        assert_eq!(Settings::load(&db).unwrap(), Settings::default(), "nothing was stored");
+        assert_eq!(
+            Settings::load(&db).unwrap(),
+            Settings::default(),
+            "nothing was stored"
+        );
     }
 
     #[test]

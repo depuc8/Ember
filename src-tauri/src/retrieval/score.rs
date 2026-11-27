@@ -83,7 +83,8 @@ pub fn score(candidates: &[Candidate], query_terms: &[String]) -> Vec<Chosen> {
             let df = document_frequency[query_term.as_str()] as f64;
             let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
             let tf = tf as f64;
-            total += idf * tf * (K1 + 1.0) / (tf + K1 * (1.0 - B + B * length / average_length.max(1.0)));
+            total += idf * tf * (K1 + 1.0)
+                / (tf + K1 * (1.0 - B + B * length / average_length.max(1.0)));
         }
         if !matched {
             continue;
@@ -134,7 +135,12 @@ pub fn select(
             .then(a.paragraph.cmp(&b.paragraph))
     });
 
-    let size = |c: &Chosen| candidates[c.candidate].paragraphs[c.paragraph].text.chars().count();
+    let size = |c: &Chosen| {
+        candidates[c.candidate].paragraphs[c.paragraph]
+            .text
+            .chars()
+            .count()
+    };
     let mut used = 0;
     // Articles in the order their best paragraph was taken.
     let mut order: Vec<usize> = Vec::new();
@@ -201,7 +207,10 @@ mod tests {
 
     #[test]
     fn paragraphs_that_share_no_term_with_the_question_are_left_out() {
-        let candidates = [candidate("A", &["rivers flow to the sea", "mountains are tall and old"])];
+        let candidates = [candidate(
+            "A",
+            &["rivers flow to the sea", "mountains are tall and old"],
+        )];
         let scored = score(&candidates, &terms("Where do rivers go?"));
         assert_eq!(scored.len(), 1);
         assert_eq!(scored[0].paragraph, 0);
@@ -227,7 +236,10 @@ mod tests {
     fn the_title_and_heading_say_what_a_paragraph_is_about() {
         let mut candidates = vec![
             candidate("Volcano", &["it can erupt with lava and ash"]),
-            candidate("Cooking", &["a volcano cake can erupt with frosting and sugar"]),
+            candidate(
+                "Cooking",
+                &["a volcano cake can erupt with frosting and sugar"],
+            ),
         ];
         let scored = score(&candidates, &terms("volcano erupt"));
         let volcano = scored.iter().find(|s| s.candidate == 0).unwrap().score;
@@ -236,14 +248,21 @@ mod tests {
 
         candidates[1].paragraphs[0].heading = Some("Volcano cakes".to_owned());
         let with_heading = score(&candidates, &terms("volcano erupt"));
-        let cake_with_heading = with_heading.iter().find(|s| s.candidate == 1).unwrap().score;
+        let cake_with_heading = with_heading
+            .iter()
+            .find(|s| s.candidate == 1)
+            .unwrap()
+            .score;
         assert!(cake_with_heading > cake);
     }
 
     #[test]
     fn selection_respects_the_budget_and_the_article_limit() {
         let candidates = [
-            candidate("One", &["river one alpha text here", "river one beta text here"]),
+            candidate(
+                "One",
+                &["river one alpha text here", "river one beta text here"],
+            ),
             candidate("Two", &["river two text here"]),
             candidate("Three", &["river three text here"]),
         ];
@@ -272,7 +291,11 @@ mod tests {
         )];
         let scored = score(&candidates, &terms("water cycle"));
         let chosen = select(&candidates, scored, 10_000, 5);
-        assert_eq!(chosen, [(0, vec![0, 2])], "best scoring third paragraph still comes after the first");
+        assert_eq!(
+            chosen,
+            [(0, vec![0, 2])],
+            "best scoring third paragraph still comes after the first"
+        );
     }
 
     #[test]
@@ -282,7 +305,10 @@ mod tests {
             title: article.title,
             paragraphs: article.paragraphs,
         }];
-        let mut scored = score(&candidates, &terms("What percentage of an adult human is water?"));
+        let mut scored = score(
+            &candidates,
+            &terms("What percentage of an adult human is water?"),
+        );
         scored.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
         let best = &candidates[0].paragraphs[scored[0].paragraph].text;
         assert!(best.contains("65%"), "best paragraph: {best}");
@@ -291,8 +317,14 @@ mod tests {
     #[test]
     fn prose_outranks_a_table_row_with_the_same_terms() {
         let candidates = [
-            candidate("Sea", &["Tafa | natural geographic object, body of water, marine water body"]),
-            candidate("Human body", &["An adult human body is made of about 65% water."]),
+            candidate(
+                "Sea",
+                &["Tafa | natural geographic object, body of water, marine water body"],
+            ),
+            candidate(
+                "Human body",
+                &["An adult human body is made of about 65% water."],
+            ),
         ];
         let mut scored = score(&candidates, &terms("human body water"));
         scored.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
@@ -301,15 +333,27 @@ mod tests {
 
     #[test]
     fn one_long_article_cannot_crowd_out_the_others() {
-        let long: Vec<String> = (0..30).map(|i| format!("river river river paragraph number {i}")).collect();
+        let long: Vec<String> = (0..30)
+            .map(|i| format!("river river river paragraph number {i}"))
+            .collect();
         let long: Vec<&str> = long.iter().map(String::as_str).collect();
-        let candidates = [candidate("Rivers", &long), candidate("Nile", &["the nile is a river"])];
+        let candidates = [
+            candidate("Rivers", &long),
+            candidate("Nile", &["the nile is a river"]),
+        ];
         let scored = score(&candidates, &terms("river"));
         // Room for a handful of paragraphs only.
         let chosen = select(&candidates, scored, 200, 5);
         let articles: Vec<usize> = chosen.iter().map(|(c, _)| *c).collect();
-        assert_eq!(articles, [0, 1], "the weaker article still gets its best paragraph");
-        assert!(chosen[0].1.len() > 1, "the rest of the room goes to the strongest article");
+        assert_eq!(
+            articles,
+            [0, 1],
+            "the weaker article still gets its best paragraph"
+        );
+        assert!(
+            chosen[0].1.len() > 1,
+            "the rest of the room goes to the strongest article"
+        );
     }
 
     #[test]

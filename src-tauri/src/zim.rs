@@ -98,7 +98,10 @@ mod tests {
         let mut bytes = REAL_PREFIX;
         bytes[3] = 0x05;
         assert_eq!(parse_header(&bytes), Err(ZimError::NotZim));
-        assert_eq!(parse_header(b"PK\x03\x04 this is a zip file....."), Err(ZimError::NotZim));
+        assert_eq!(
+            parse_header(b"PK\x03\x04 this is a zip file....."),
+            Err(ZimError::NotZim)
+        );
         assert_eq!(parse_header(b"hi"), Err(ZimError::NotZim));
     }
 

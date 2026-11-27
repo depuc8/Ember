@@ -115,9 +115,11 @@ fn is_model_file(path: &Path) -> bool {
     let is_gguf = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"));
-    let is_projector = path
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().to_ascii_lowercase().starts_with("mmproj"));
+    let is_projector = path.file_name().is_some_and(|name| {
+        name.to_string_lossy()
+            .to_ascii_lowercase()
+            .starts_with("mmproj")
+    });
     is_gguf && !is_projector
 }
 
@@ -132,9 +134,10 @@ pub fn resolve_model(custom: Option<&Path>, models_dir: &Path) -> Result<PathBuf
         }
         return Ok(custom.to_path_buf());
     }
-    list_models(models_dir).into_iter().next().ok_or_else(|| {
-        format!("No .gguf model was found in {}", models_dir.display())
-    })
+    list_models(models_dir)
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("No .gguf model was found in {}", models_dir.display()))
 }
 
 #[cfg(unix)]
