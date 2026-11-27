@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChatPanel } from "../chat/ChatPanel";
+import { ErrorBoundary } from "../ErrorBoundary";
 import { LibrarySidebar } from "../library/LibrarySidebar";
 import { Viewer } from "../viewer/Viewer";
 import { fitPanels, PANEL_LIMITS, useLayoutStore } from "../../store/layout";
@@ -33,7 +34,9 @@ export function Workspace() {
         className="flex flex-shrink-0 flex-col overflow-hidden bg-zinc-900/30"
         style={{ width: fitted.sidebar }}
       >
-        <LibrarySidebar />
+        <ErrorBoundary name="The library">
+          <LibrarySidebar />
+        </ErrorBoundary>
       </aside>
 
       <ResizeHandle
@@ -47,7 +50,9 @@ export function Workspace() {
       />
 
       <main className="min-w-0 flex-1 overflow-hidden">
-        <Viewer />
+        <ErrorBoundary name="The reader">
+          <Viewer />
+        </ErrorBoundary>
       </main>
 
       <ResizeHandle
@@ -65,7 +70,9 @@ export function Workspace() {
         className="flex flex-shrink-0 flex-col overflow-hidden"
         style={{ width: fitted.chat }}
       >
-        <ChatPanel />
+        <ErrorBoundary name="The chat panel">
+          <ChatPanel />
+        </ErrorBoundary>
       </aside>
     </div>
   );
